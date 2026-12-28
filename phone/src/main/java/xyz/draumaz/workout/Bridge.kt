@@ -1,0 +1,142 @@
+package xyz.draumaz.workout
+
+import android.app.*
+import android.content.Context
+import android.content.Intent
+import android.os.Build
+import android.os.Handler
+import android.os.Looper
+import androidx.annotation.RequiresApi
+import com.google.android.gms.wearable.*
+import kotlinx.coroutines.flow.MutableStateFlow
+import xyz.draumaz.workout.shared.R
+
+object Phone {
+    val main = Handler(Looper.getMainLooper())
+    val workout = MutableStateFlow<Workout?>(null)
+    val pending = MutableStateFlow<Command?>(null)
+    val error = MutableStateFlow<String?>(null)
+    val status = MutableStateFlow("Checking connection…")
+    private var source: String? = null
+    private var latest = 0L
+    private var expiry: Runnable? = null
+
+    fun query(context: Context) {
+        val app = context.applicationContext
+        Wearable.getNodeClient(app).connectedNodes.addOnSuccessListener {
+            status.value = if (it.isEmpty()) "No watch connected" else "Waiting for the watch app…"
+            it.forEach { node -> Wearable.getMessageClient(app).sendMessage(node.id, QUERY, byteArrayOf()) }
+        }.addOnFailureListener { status.value = "Watch unreachable" }
+        workout.value?.let { if (!it.stale(System.currentTimeMillis())) app.notifyWorkout(it) }
+    }
+
+    fun receive(app: Context, next: Workout, node: String) {
+        val now = System.currentTimeMillis()
+        if (next.at < latest || now - next.at !in -5000..STALE) return
+        if (next.ended && next.id != workout.value?.id) return
+        latest = next.at
+        status.value = "Connected"
+        source = node
+        if (next.id != workout.value?.id || next.ended) {
+            error.value = null
+            pending.value = null
+        }
+        workout.value = next.takeUnless { it.ended }
+        expiry?.let(main::removeCallbacks)
+        if (next.ended) {
+            app.getSystemService(NotificationManager::class.java).cancel(1)
+        } else {
+            app.notifyWorkout(next)
+            expiry = Runnable {
+                app.getSystemService(NotificationManager::class.java).cancel(1)
+                status.value = "Watch unreachable"
+                main.postDelayed({ if (workout.value === next) workout.value = null }, EXPIRY - STALE)
+            }.also { main.postDelayed(it, STALE - (now - next.at)) }
+        }
+    }
+
+    fun send(context: Context, current: Workout, action: Action) {
+        val remote = source ?: return
+        val command = Command(current.id, action, System.currentTimeMillis())
+        if (pending.value != null || workout.value?.allows(command, command.at) != true) return
+        error.value = null
+        pending.value = command
+        Wearable.getMessageClient(context.applicationContext).sendMessage(remote, COMMAND, command.encode())
+            .addOnFailureListener { finish(command.token, "Watch unreachable") }
+        main.postDelayed({ finish(command.token, "No reply. Check your watch.") }, 8500)
+    }
+
+    fun finish(token: String, message: String?) {
+        if (pending.value?.token != token) return
+        pending.value = null
+        error.value = message
+    }
+}
+
+class Bridge : WearableListenerService() {
+    override fun onMessageReceived(event: MessageEvent) {
+        val app = applicationContext
+        Phone.main.post {
+            when (event.path) {
+                STATUS -> Phone.status.value = event.data.decodeToString()
+                STATE -> Workout.decode(event.data)?.let { Phone.receive(app, it, event.sourceNodeId) }
+                ACK -> {
+                    val reply = event.data.decodeToString().split(" ")
+                    Phone.finish(reply.first(), if (reply.last() == "true") null else "Action unavailable. Check your watch.")
+                }
+            }
+        }
+    }
+}
+
+internal fun Context.notifyWorkout(w: Workout, preview: Boolean = false) {
+    val manager = getSystemService(NotificationManager::class.java)
+    if (!manager.areNotificationsEnabled()) return
+    val channel = "live"
+    manager.createNotificationChannel(NotificationChannel(channel, "Active workout", NotificationManager.IMPORTANCE_DEFAULT)
+        .apply { setSound(null, null); enableVibration(false) })
+    val now = System.currentTimeMillis()
+    val time = w.time(now)
+    val metrics = w.readings().take(2).takeIf { now - w.sampled <= STALE }.orEmpty()
+    val title = (if (w.demo) "Demo · " else "") + w.type + (if (w.paused) " · Paused" else "")
+    val id = if (preview) 2 else 1
+    // A process restart should still open directly onto the same workout. Only live state
+    // can authorize controls. Android owns the transition from this notification.
+    val target = Intent(this, Dashboard::class.java)
+        .putExtra("snapshot", w.copy(actions = emptySet()).encode())
+        .putExtra("fromNotification", true)
+        .putExtra("preview", preview)
+        .putExtra("started", w.at)
+    val builder = Notification.Builder(this, channel)
+        .setSmallIcon(R.drawable.pulse)
+        .setContentTitle(title)
+        .setContentText(if (w.paused) time?.let(::duration) else null)
+        .setContentIntent(PendingIntent.getActivity(this, id, target,
+            PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT))
+        .setOngoing(true).setOnlyAlertOnce(true).setLocalOnly(true)
+        .setTimeoutAfter(STALE).setShowWhen(time != null && !w.paused)
+        .setVisibility(Notification.VISIBILITY_PRIVATE)
+    if (time != null && !w.paused) builder.setWhen(now - time).setUsesChronometer(true)
+    if (Build.VERSION.SDK_INT >= 36) {
+        if (Build.VERSION.SDK_INT >= 37) builder.setRequestPromotedOngoing(true)
+        else builder.addExtras(android.os.Bundle().apply { putBoolean("android.requestPromotedOngoing", true) })
+        if (w.paused) builder.setShortCriticalText("Paused")
+    }
+    builder.setPublicVersion(builder.build().clone())
+    if (Build.VERSION.SDK_INT >= 37 && metrics.isNotEmpty() && !w.paused) {
+        applyMetrics(builder, metrics)
+    } else {
+        val summary = metrics.map { it.value + " " + it.unit }
+        builder.setContentText((listOfNotNull(if (w.paused) time?.let(::duration) else null) + summary)
+            .joinToString("   ·   ").ifEmpty { "View workout" })
+    }
+    manager.notify(id, builder.build())
+}
+
+@RequiresApi(37)
+private fun applyMetrics(builder: Notification.Builder, metrics: List<Reading>) {
+    val style = Notification.MetricStyle()
+    metrics.forEach { style.addMetric(Notification.Metric(Notification.Metric.FixedText(it.value, it.unit), it.name)) }
+    style.setCriticalMetric(Notification.MetricStyle.METRIC_INDEX_NONE)
+    builder.setStyle(style)
+}

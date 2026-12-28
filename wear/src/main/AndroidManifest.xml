@@ -1,0 +1,22 @@
+<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+    <uses-feature android:name="android.hardware.type.watch"/>
+    <application android:label="Workout" android:icon="@drawable/launcher" android:allowBackup="false" android:fullBackupContent="false" android:dataExtractionRules="@xml/backup"
+        android:theme="@android:style/Theme.Material.NoActionBar">
+        <activity android:taskAffinity="" android:name=".MainActivity" android:exported="true">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN"/>
+                <category android:name="android.intent.category.LAUNCHER"/>
+            </intent-filter>
+        </activity>
+        <meta-data android:name="com.google.android.wearable.standalone" android:value="false"/>
+        <service android:name=".FitbitListener" android:exported="true" android:permission="android.permission.BIND_NOTIFICATION_LISTENER_SERVICE">
+            <intent-filter><action android:name="android.service.notification.NotificationListenerService"/></intent-filter>
+        </service>
+        <service android:name=".Bridge" android:exported="true">
+            <intent-filter>
+                <action android:name="com.google.android.gms.wearable.MESSAGE_RECEIVED"/>
+                <data android:scheme="wear" android:host="*" android:pathPrefix="/workout/v1/"/>
+            </intent-filter>
+        </service>
+    </application>
+</manifest>

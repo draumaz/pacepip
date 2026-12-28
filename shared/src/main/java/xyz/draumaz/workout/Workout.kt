@@ -1,0 +1,140 @@
+package xyz.draumaz.workout
+
+import java.io.ByteArrayInputStream
+import java.io.ByteArrayOutputStream
+import java.io.DataInputStream
+import java.io.DataOutputStream
+import java.util.Locale
+import java.util.UUID
+
+const val STATE = "/workout/v1/state"
+const val QUERY = "/workout/v1/query"
+const val STATUS = "/workout/v1/status"
+const val COMMAND = "/workout/v1/command"
+const val ACK = "/workout/v1/ack"
+const val STALE = 25_000L
+const val EXPIRY = 90_000L
+enum class Action { PAUSE, RESUME, END }
+
+data class Workout(
+    val id: String = UUID.randomUUID().toString(),
+    val type: String,
+    val at: Long,
+    val elapsed: Long? = null,
+    val paused: Boolean = false,
+    val bpm: Int? = null,
+    val metres: Int? = null,
+    val kcal: Int? = null,
+    val speedKph: Double? = null,
+    val actions: Set<Action> = emptySet(),
+    val demo: Boolean = false,
+    val ended: Boolean = false,
+    val sampled: Long = at
+) {
+    fun stale(now: Long) = now - at > STALE
+    fun time(now: Long) = elapsed?.plus(if (paused || ended) 0L else (now - at).coerceIn(0L, STALE))
+    fun advance(now: Long) = copy(at = now, elapsed = time(now))
+    fun allows(command: Command, now: Long) = !ended && !stale(now) && id == command.session &&
+        now - command.at in -3000L..8000L && command.action in actions &&
+        (command.action == Action.END || paused == (command.action == Action.RESUME))
+
+    fun simulate(now: Long, action: Action? = null): Workout {
+        require(demo)
+        val ms = time(now) ?: 0
+        val resting = action == Action.PAUSE || (paused && action != Action.RESUME)
+        val distance = (ms / 330).toInt()
+        return copy(at = now, sampled = now, elapsed = ms, paused = resting, ended = action == Action.END,
+            bpm = if (resting) 104 else 138 + (ms / 4000 % 13).toInt(),
+            metres = distance, kcal = distance / 15,
+            actions = setOf(if (resting) Action.RESUME else Action.PAUSE, Action.END))
+    }
+
+    fun encode() = ByteArrayOutputStream().also { bytes ->
+        DataOutputStream(bytes).use { out ->
+            out.writeUTF(id)
+            out.writeUTF(type)
+            out.writeLong(at)
+            out.writeLong(elapsed ?: -1L)
+            out.writeBoolean(paused)
+            listOf(bpm, metres, kcal).forEach { out.writeInt(it ?: -1) }
+            out.writeDouble(speedKph ?: -1.0)
+            out.writeUTF(actions.joinToString(","))
+            out.writeBoolean(demo)
+            out.writeBoolean(ended)
+            out.writeLong(sampled)
+        }
+    }.toByteArray()
+
+    companion object {
+        fun demo(now: Long) = Workout(type = "Running", at = now, elapsed = 927000, demo = true).simulate(now)
+        fun decode(bytes: ByteArray) = runCatching {
+            DataInputStream(ByteArrayInputStream(bytes)).use {
+                fun metric() = it.readInt().takeIf { n -> n >= 0 }
+                Workout(it.readUTF(), it.readUTF(), it.readLong(), it.readLong().takeIf { n -> n >= 0 },
+                    it.readBoolean(), metric(), metric(), metric(), it.readDouble().takeIf { n -> n >= 0 },
+                    it.readUTF().split(",").filter(String::isNotBlank).map(Action::valueOf).toSet(),
+                    it.readBoolean(), it.readBoolean(), it.readLong())
+            }
+        }.getOrNull()
+    }
+}
+
+data class Command(val session: String, val action: Action, val at: Long, val token: String = UUID.randomUUID().toString()) {
+    fun encode() = "$session $action $at $token".toByteArray()
+    companion object {
+        fun decode(bytes: ByteArray) = runCatching {
+            val (session, action, at, token) = bytes.decodeToString().split(" ")
+            Command(session, Action.valueOf(action), at.toLong(), token)
+        }.getOrNull()
+    }
+}
+
+fun duration(ms: Long): String {
+    val seconds = ms / 1000
+    val clock = String.format(Locale.ROOT, "%02d:%02d", seconds / 60 % 60, seconds % 60)
+    return if (seconds >= 3600) "${seconds / 3600}:$clock" else clock
+}
+
+data class Reading(val name: String, val value: String, val unit: String)
+fun Workout.readings() = buildList {
+    bpm?.let { add(Reading("Heart rate", it.toString(), "bpm")) }
+    metres?.let { add(Reading("Distance", "%.2f".format(it / 1000.0), "km")) }
+    kcal?.let { add(Reading("Energy", it.toString(), "kcal")) }
+    if (type == "Cycling") {
+        val speed = speedKph ?: if (elapsed != null && elapsed > 0 && metres != null) metres * 3600.0 / elapsed else null
+        speed?.let { add(Reading(if (speedKph == null) "Avg speed" else "Speed", "%.1f".format(it), "km/h")) }
+    } else if (type in listOf("Running", "Walking") && metres != null && metres >= 50 && elapsed != null && elapsed > 0) {
+        add(Reading("Avg pace", duration(elapsed * 1000 / metres), "/km"))
+    }
+}
+
+fun parseMetrics(base: Workout, text: String, now: Long): Workout {
+    fun number(unit: String) = Regex("""(?i)(\d+(?:[.,]\d+)?)\s*(?:$unit)\b""")
+        .find(text)?.groupValues?.get(1)?.replace(',', '.')?.toDoubleOrNull()
+    val bpm = number("bpm|beats per minute")?.toInt()?.takeIf { it in 20..250 }
+    val kcal = number("kcal|cal|calories")?.toInt()
+    val metres = number("km(?!/)|kilometers?")?.times(1000) ?: number("mi(?!/)|miles?")?.times(1609.344) ?: number("m|meters?")
+    val speed = number("km/h|kph") ?: number("mph")?.times(1.609344)
+    return base.copy(bpm = bpm, metres = metres?.toInt(), kcal = kcal, speedKph = speed, sampled = now)
+}
+
+// Requiring a label avoids mistaking pace, clock time or an interval countdown for session time.
+fun reportedDuration(text: String): Long? {
+    val match = Regex("""(?i)\b(?:elapsed(?: time)?|duration)\s*:?\s*(?:(\d{1,2}):)?(\d{1,2}):([0-5]\d)\b""")
+        .find(text) ?: return null
+    val (hours, minutes, seconds) = match.destructured
+    return ((hours.toLongOrNull() ?: 0) * 3600 + minutes.toLong() * 60 + seconds.toLong()) * 1000
+}
+
+// Fitbit localizes titles, but the platform category is independent of the watch language.
+fun fitbitWorkoutKind(text: String, category: String?, channel: String?, title: String? = null): String? = when {
+    Regex("""\b(run|running|treadmill|бег|пробежка|беговая дорожка)\b""", RegexOption.IGNORE_CASE).containsMatchIn(text) -> "Running"
+    Regex("""\b(walk|walking|hike|hiking|ходьба|прогулка|поход)\b""", RegexOption.IGNORE_CASE).containsMatchIn(text) -> "Walking"
+    Regex("""\b(bike|cycling|biking|велосипед|велотренажер|велотренажёр|велоспорт)\b""", RegexOption.IGNORE_CASE).containsMatchIn(text) -> "Cycling"
+    Regex("""\b(weights|strength|weightlifting|силовая|силовые|тяжелая атлетика)\b""", RegexOption.IGNORE_CASE).containsMatchIn(text) -> "Strength"
+    Regex("""\b(aerobics|аэробика)\b""", RegexOption.IGNORE_CASE).containsMatchIn(text) -> "Aerobics"
+    category == "workout" || channel == "com.fitbit.services.WhsService" ->
+        title?.trim()?.takeIf { it.length in 1..48 && '\n' !in it } ?: "Workout"
+    Regex("""\b(workout|exercise|training|swimming|yoga|тренировка|плавание|йога)\b""", RegexOption.IGNORE_CASE).containsMatchIn(text) -> "Workout"
+    else -> null
+}
