@@ -219,8 +219,9 @@ private fun DashboardContent(intent: Intent, finish: () -> Unit) {
                 if (action == Action.END) finish() else sample = sample.simulate(System.currentTimeMillis(), action)
             } else if (workout != null) Phone.send(context, workout, action)
         }
-        Box(Modifier.fillMaxSize().background(colors.surface).safeDrawingPadding(), contentAlignment = Alignment.TopCenter) {
-            Column(Modifier.widthIn(max = 600.dp).fillMaxSize()
+        Surface(Modifier.fillMaxSize(), color = colors.surface, contentColor = colors.onSurface) {
+            Column(Modifier.fillMaxSize().safeDrawingPadding().wrapContentWidth()
+                .widthIn(max = 600.dp).fillMaxWidth()
                 .padding(horizontal = 20.dp, vertical = 12.dp),
                 verticalArrangement = Arrangement.spacedBy(12.dp)) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
