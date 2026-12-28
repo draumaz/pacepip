@@ -8,7 +8,7 @@ Android 17 shows elapsed time in the status bar. Tap the chip to expand heart ra
 
 <img src="docs/chip.png" alt="Status bar timer" width="23%"> <img src="docs/expanded.png" alt="Expanded live metrics" width="23%"> <img src="docs/live-update.png" alt="Notification shade" width="23%"> <img src="docs/dashboard.png" alt="Full-screen workout dashboard" width="23%">
 
-[Watch a notification open the full-screen dashboard](docs/dashboard.mp4) on an Android 17 emulator. Android handles the launch animation. No overlay permission is required.
+[Watch the Live Update open the dashboard and swipe between readings](docs/dashboard.mp4) on an Android 17 emulator. Android handles the launch animation. No overlay permission is required.
 
 Swipe horizontally between the overview and individual readings. When Fitbit shares only elapsed time, the timer fills the main view. Controls appear only when the watch offers them. Use Back or the down arrow to leave the dashboard and keep recording on the watch.
 

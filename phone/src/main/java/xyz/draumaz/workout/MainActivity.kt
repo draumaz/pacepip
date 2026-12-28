@@ -305,13 +305,7 @@ private fun Summary(w: Workout, now: Long, modifier: Modifier) {
                     }
                 }
             }
-            if (pages.pageCount > 1) Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                repeat(pages.pageCount) {
-                    val active = pages.currentPage == it
-                    Box(Modifier.size(if (active) 24.dp else 8.dp, 8.dp)
-                        .background(if (active) colors.primary else colors.outlineVariant, CircleShape))
-                }
-            }
+            if (pages.pageCount > 1) WorkoutPageIndicator(pages)
         }
         if (elapsed != null) {
             val solo = readings.isEmpty()
