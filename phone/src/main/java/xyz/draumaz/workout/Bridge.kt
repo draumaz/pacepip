@@ -89,8 +89,7 @@ class Bridge : WearableListenerService() {
     }
 }
 
-internal fun Context.notifyWorkout(w: Workout, preview: Boolean = false,
-    useOverlay: Boolean = android.provider.Settings.canDrawOverlays(this)) {
+internal fun Context.notifyWorkout(w: Workout, preview: Boolean = false) {
     val manager = getSystemService(NotificationManager::class.java)
     if (!manager.areNotificationsEnabled()) return
     val channel = "live"
@@ -109,9 +108,7 @@ internal fun Context.notifyWorkout(w: Workout, preview: Boolean = false,
         .putExtra("preview", preview)
         .putExtra("started", w.at)
     val flags = PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT
-    val tap = if (useOverlay) {
-        PendingIntent.getBroadcast(this, id, target.setClass(this, OverlayReceiver::class.java), flags)
-    } else PendingIntent.getActivity(this, id, target, flags)
+    val tap = PendingIntent.getActivity(this, id, target, flags)
     val builder = Notification.Builder(this, channel)
         .setSmallIcon(R.drawable.pulse)
         .setContentTitle(title)

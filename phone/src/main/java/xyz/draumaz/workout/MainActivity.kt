@@ -8,7 +8,8 @@ import android.os.Build
 import android.os.Bundle
 import android.provider.Settings
 import androidx.activity.ComponentActivity
-import androidx.activity.SystemBarStyle
+import androidx.compose.foundation.pager.HorizontalPager
+import androidx.compose.foundation.pager.rememberPagerState
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.result.contract.ActivityResultContracts
@@ -18,7 +19,6 @@ import androidx.compose.foundation.shape.*
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.*
 import androidx.core.content.edit
-import androidx.core.net.toUri
 import androidx.core.view.doOnPreDraw
 import androidx.compose.material.icons.rounded.*
 import androidx.compose.material3.*
@@ -51,12 +51,10 @@ private fun Theme(content: @Composable () -> Unit) {
 
 class MainActivity : ComponentActivity() {
     private var allowed by mutableStateOf(false)
-    private var overlay by mutableStateOf(false)
     private var promoted by mutableStateOf(false)
     private val permission = registerForActivityResult(ActivityResultContracts.RequestPermission()) { refresh() }
     private fun refresh() {
         val manager = getSystemService(NotificationManager::class.java)
-        overlay = Settings.canDrawOverlays(this)
         allowed = manager.areNotificationsEnabled()
         promoted = Build.VERSION.SDK_INT >= 36 && manager.canPostPromotedNotifications()
         Phone.query(this)
@@ -112,7 +110,7 @@ class MainActivity : ComponentActivity() {
                             Build.VERSION.SDK_INT < 36 -> "Standard notifications on this Android version"
                             promoted -> "On"
                             else -> "Enable the status bar timer"
-                        }) {
+                        }, last = true) {
                             val settings = if (Build.VERSION.SDK_INT >= 36)
                                 Intent(Settings.ACTION_APP_NOTIFICATION_PROMOTION_SETTINGS)
                             else Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS)
@@ -121,13 +119,6 @@ class MainActivity : ComponentActivity() {
                                 startActivity(Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS)
                                     .putExtra(Settings.EXTRA_APP_PACKAGE, packageName))
                             }
-                        }
-                        Setup(Icons.Rounded.Layers, "Floating dashboard",
-                            if (overlay) "On · Tap to manage overlay access"
-                            else "Optional · Allow display over other apps to skip the fullscreen animation",
-                            last = true) {
-                            startActivity(Intent(Settings.ACTION_MANAGE_OVERLAY_PERMISSION,
-                                "package:$packageName".toUri()))
                         }
                         Text("On your watch, open Workout and allow notification access. Only Fitbit workout details are mirrored.",
                             Modifier.padding(14.dp), color = colors.onSurfaceVariant, style = MaterialTheme.typography.bodyMedium)
@@ -159,15 +150,22 @@ private fun Setup(icon: ImageVector, title: String, detail: String, first: Boole
 
 class Dashboard : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
-        val fromNotification = intent.getBooleanExtra("fromNotification", false)
-        val bars = SystemBarStyle.dark(android.graphics.Color.TRANSPARENT)
-        enableEdgeToEdge(statusBarStyle = bars, navigationBarStyle = bars)
         super.onCreate(savedInstanceState)
+        enableEdgeToEdge()
+        setRecentsScreenshotEnabled(false) // Keep health readings out of task previews.
+        showDashboard(intent)
+    }
+
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        setIntent(intent)
+        showDashboard(intent)
+    }
+
+    private fun showDashboard(intent: Intent) {
+        val fromNotification = intent.getBooleanExtra("fromNotification", false)
         val preview = intent.getBooleanExtra("preview", false)
-        window.isNavigationBarContrastEnforced = false
-        overrideActivityTransition(OVERRIDE_TRANSITION_OPEN, 0, 0)
-        overrideActivityTransition(OVERRIDE_TRANSITION_CLOSE, 0, 0)
-        setContent { DashboardContent(intent, overlay = false, finish = ::finish) }
+        setContent { key(intent) { DashboardContent(intent, ::finish) } }
         window.decorView.doOnPreDraw { view ->
             view.post {
                 if (preview && fromNotification) getSystemService(NotificationManager::class.java).cancel(2)
@@ -178,7 +176,7 @@ class Dashboard : ComponentActivity() {
 }
 
 @Composable
-internal fun DashboardContent(intent: Intent, overlay: Boolean, finish: () -> Unit) {
+private fun DashboardContent(intent: Intent, finish: () -> Unit) {
     val context = LocalContext.current
     val fromNotification = intent.getBooleanExtra("fromNotification", false)
     val preview = intent.getBooleanExtra("preview", false)
@@ -203,40 +201,50 @@ internal fun DashboardContent(intent: Intent, overlay: Boolean, finish: () -> Un
         val workout = if (preview) sample else live ?: fallback
         var now by remember { mutableLongStateOf(System.currentTimeMillis()) }
         var confirm by remember(workout?.id) { mutableStateOf(false) }
-        var closing by remember { mutableStateOf(false) }
         var seen by remember { mutableStateOf(false) }
         LaunchedEffect(workout?.id) {
-            if (workout != null) seen = true else if (seen) closing = true
+            if (workout != null) seen = true else if (seen) finish()
         }
         LaunchedEffect(Unit) {
             while (true) {
                 now = System.currentTimeMillis()
-                if (preview && sample.elapsed != null) sample = sample.simulate(now)
+                if (preview) {
+                    sample = if (sample.readings().isEmpty()) sample.advance(now) else sample.simulate(now)
+                }
                 delay(1000)
             }
         }
         fun perform(action: Action) {
             if (preview) {
-                if (action == Action.END) closing = true else sample = sample.simulate(System.currentTimeMillis(), action)
+                if (action == Action.END) finish() else sample = sample.simulate(System.currentTimeMillis(), action)
             } else if (workout != null) Phone.send(context, workout, action)
         }
-        WorkoutDialog(intent.sourceBounds, overlay, closing, onDismiss = {
-            if (confirm) confirm = false else closing = true
-        }, onClosed = finish) {
-            Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState())
-                .padding(start = 20.dp, end = 20.dp, bottom = 26.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
-                if (workout == null) Text("Waiting for your watch…", Modifier.padding(24.dp))
+        Box(Modifier.fillMaxSize().background(colors.surface).safeDrawingPadding(), contentAlignment = Alignment.TopCenter) {
+            Column(Modifier.widthIn(max = 600.dp).fillMaxSize()
+                .padding(horizontal = 20.dp, vertical = 12.dp),
+                verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    FilledTonalIconButton(onClick = finish) {
+                        Icon(Icons.Rounded.KeyboardArrowDown, "Minimize workout")
+                    }
+                    Text(workout?.type ?: "Workout", style = displayStyle, fontSize = 26.sp,
+                        modifier = Modifier.weight(1f).padding(horizontal = 12.dp), maxLines = 1,
+                        overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis)
+                    if (workout != null) Text(when {
+                        workout.stale(now) -> "Offline"
+                        workout.paused -> "Paused"
+                        preview -> "Preview"
+                        workout.demo -> "Demo"
+                        else -> "Live"
+                    }, Modifier.background(colors.secondaryContainer, CircleShape)
+                        .padding(horizontal = 14.dp, vertical = 7.dp),
+                        color = colors.onSecondaryContainer, fontFamily = flex)
+                }
+                if (workout == null) Text("Waiting for your watch…")
                 else {
-                    Summary(workout, now, preview)
+                    Summary(workout, now, Modifier.weight(1f))
                     if (!preview) error?.let { Text(it, color = colors.error) }
-                    if (overlay && confirm && !workout.stale(now)) {
-                        Text(if (workout.demo) "End demo?" else "End workout?", fontFamily = flex, fontSize = 20.sp)
-                        Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                            OutlinedButton({ confirm = false }) { Text("Cancel") }
-                            Button({ confirm = false; perform(Action.END) },
-                                colors = ButtonDefaults.buttonColors(colors.error)) { Text(if (workout.demo) "End demo" else "End workout") }
-                        }
-                    } else if (workout.actions.isNotEmpty() && !workout.stale(now)) {
+                    if (workout.actions.isNotEmpty() && !workout.stale(now)) {
                         Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                             val toggle = if (workout.paused) Action.RESUME else Action.PAUSE
                             if (toggle in workout.actions) Button(onClick = { perform(toggle) },
@@ -255,7 +263,7 @@ internal fun DashboardContent(intent: Intent, overlay: Boolean, finish: () -> Un
                 }
             }
         }
-        if (!overlay && confirm && workout != null) AlertDialog(onDismissRequest = { confirm = false },
+        if (confirm && workout != null && !workout.stale(now) && Action.END in workout.actions) AlertDialog(onDismissRequest = { confirm = false },
             title = { Text(if (workout.demo) "End demo?" else "End workout?", fontFamily = flex) },
             text = { Text(if (preview) "This closes the preview." else "This will request an end on your watch.") },
             confirmButton = { TextButton(onClick = { confirm = false; perform(Action.END) }) { Text("End", color = colors.error) } },
@@ -264,60 +272,80 @@ internal fun DashboardContent(intent: Intent, overlay: Boolean, finish: () -> Un
 }
 
 @Composable
-private fun Summary(w: Workout, now: Long, preview: Boolean) {
-    val stale = w.stale(now)
-    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-        Icon(when (w.type) {
-            "Running" -> Icons.AutoMirrored.Rounded.DirectionsRun
-            "Walking" -> Icons.AutoMirrored.Rounded.DirectionsWalk
-            "Cycling" -> Icons.AutoMirrored.Rounded.DirectionsBike
-            else -> Icons.Rounded.FitnessCenter
-        }, null, Modifier.background(colors.primaryContainer, CircleShape).padding(12.dp), tint = colors.onPrimaryContainer)
-        Text(w.type, style = displayStyle, fontSize = 26.sp, modifier = Modifier.weight(1f))
-        Text(when {
-            stale -> "Offline"
-            preview -> "Preview"
-            w.demo -> "Demo"
-            w.paused -> "Paused"
-            else -> "Live"
-        }, Modifier.background(colors.secondaryContainer, CircleShape).padding(horizontal = 14.dp, vertical = 7.dp),
-            color = colors.onSecondaryContainer, fontFamily = flex)
-    }
-    w.time(now)?.let {
-        Surface(Modifier.fillMaxWidth(), shape = RoundedCornerShape(34.dp), color = colors.primaryContainer) {
-            Column(Modifier.padding(20.dp), horizontalAlignment = Alignment.CenterHorizontally) {
-                Text(if (w.paused) "Paused" else "Elapsed time", fontFamily = flex)
-                Text(duration(it), style = displayStyle, fontSize = if (it < 3600000) 64.sp else 44.sp, maxLines = 1,
-                    autoSize = androidx.compose.foundation.text.TextAutoSize.StepBased(24.sp, if (it < 3600000) 64.sp else 44.sp))
-            }
+private fun Summary(w: Workout, now: Long, modifier: Modifier) {
+    val readings = w.readings()
+    val elapsed = w.time(now)
+    val heightPx = androidx.compose.ui.platform.LocalWindowInfo.current.containerSize.height
+    val compact = heightPx < with(androidx.compose.ui.platform.LocalDensity.current) { 520.dp.toPx() }
+    val pages = rememberPagerState { if (readings.size > 1) readings.size + 1 else 1 }
+    Column(modifier.fillMaxWidth().then(if (compact) Modifier.verticalScroll(rememberScrollState()) else Modifier), verticalArrangement = Arrangement.spacedBy(12.dp),
+        horizontalAlignment = Alignment.CenterHorizontally) {
+        val message = when {
+            w.stale(now) -> "Connection lost. Showing the last watch update."
+            readings.isEmpty() && elapsed == null -> "Waiting for readings from Fitbit…"
+            readings.isEmpty() -> "Fitbit is sharing elapsed time only."
+            now - w.sampled > STALE -> "Waiting for fresh readings"
+            else -> null
         }
-    }
-    if (stale) Text("Connection lost. Showing the last watch update.")
-    else if (now - w.sampled > STALE && w.readings().isNotEmpty()) Text("Waiting for fresh readings")
-    else if (w.readings().isEmpty()) Text("No live readings available from Fitbit yet.")
-    Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-        w.readings().chunked(2).forEachIndexed { row, values ->
-            Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                values.forEachIndexed { col, metric ->
-                    val corners = List(4) { if (it == row * 2 + col) 30.dp else 8.dp }
-                    Column(Modifier.weight(1f).clip(RoundedCornerShape(corners[0], corners[1], corners[3], corners[2]))
-                        .background(colors.surfaceContainer).padding(16.dp)) {
-                        Icon(when (metric.name) {
-                            "Heart rate" -> Icons.Rounded.Favorite
-                            "Distance" -> Icons.Rounded.Route
-                            "Energy" -> Icons.Rounded.LocalFireDepartment
-                            else -> Icons.Rounded.Speed
-                        }, null, tint = if (metric.name == "Heart rate") colors.error else colors.primary)
-                        Spacer(Modifier.height(10.dp))
-                        Text(metric.name, color = colors.onSurfaceVariant, style = MaterialTheme.typography.bodyMedium)
-                        Row(verticalAlignment = Alignment.Bottom) {
-                            Text(metric.value, style = displayStyle, fontSize = 28.sp, maxLines = 1, modifier = Modifier.weight(1f, false),
-                                autoSize = androidx.compose.foundation.text.TextAutoSize.StepBased(14.sp, 28.sp))
-                            Text(" " + metric.unit, Modifier.padding(bottom = 3.dp), color = colors.onSurfaceVariant)
+        if (readings.isNotEmpty()) {
+            HorizontalPager(pages, if (compact) Modifier.height(180.dp) else Modifier.weight(1f), pageSpacing = 16.dp) { page ->
+                val items = if (page == 0) readings else listOfNotNull(readings.getOrNull(page - 1))
+                BoxWithConstraints(Modifier.fillMaxSize()) {
+                    val height = (maxHeight - 6.dp * (items.size - 1)) / items.size.coerceAtLeast(1)
+                    Column(Modifier.verticalScroll(rememberScrollState()),
+                        verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                        items.forEachIndexed { index, metric ->
+                            val top = if (index == 0) 36.dp else 10.dp
+                            val bottom = if (index == items.lastIndex) 36.dp else 10.dp
+                            Metric(metric, Modifier.fillMaxWidth().heightIn(min = height.coerceAtLeast(96.dp))
+                                .background(colors.surfaceContainer, RoundedCornerShape(top, top, bottom, bottom)),
+                                items.size == 1)
                         }
                     }
                 }
             }
+            if (pages.pageCount > 1) Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                repeat(pages.pageCount) {
+                    val active = pages.currentPage == it
+                    Box(Modifier.size(if (active) 24.dp else 8.dp, 8.dp)
+                        .background(if (active) colors.primary else colors.outlineVariant, CircleShape))
+                }
+            }
+        }
+        if (elapsed != null) {
+            val solo = readings.isEmpty()
+            Surface(if (solo && !compact) Modifier.fillMaxWidth().weight(1f) else Modifier.fillMaxWidth(),
+                shape = RoundedCornerShape(36.dp), color = colors.primaryContainer) {
+                Column(Modifier.verticalScroll(rememberScrollState()).padding(16.dp),
+                    verticalArrangement = Arrangement.Center, horizontalAlignment = Alignment.CenterHorizontally) {
+                    Text(if (w.paused) "Paused" else "Elapsed time", fontFamily = flex)
+                    Text(duration(elapsed), style = displayStyle, maxLines = 1,
+                        autoSize = androidx.compose.foundation.text.TextAutoSize.StepBased(16.sp, if (solo) 112.sp else 52.sp))
+                }
+            }
+        }
+        if (message != null) Text(message, color = colors.onSurfaceVariant)
+    }
+}
+
+@Composable
+private fun Metric(metric: Reading, modifier: Modifier, focus: Boolean) {
+    Column(modifier.padding(horizontal = 22.dp, vertical = 12.dp),
+        verticalArrangement = Arrangement.Center,
+        horizontalAlignment = if (focus) Alignment.CenterHorizontally else Alignment.Start) {
+        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            Icon(when (metric.name) {
+                "Heart rate" -> Icons.Rounded.Favorite
+                "Distance" -> Icons.Rounded.Route
+                "Energy" -> Icons.Rounded.LocalFireDepartment
+                else -> Icons.Rounded.Speed
+            }, null, tint = if (metric.name == "Heart rate") colors.error else colors.primary)
+            Text(metric.name, color = colors.onSurfaceVariant, style = MaterialTheme.typography.titleMedium)
+        }
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Text(metric.value, style = displayStyle, maxLines = 1, modifier = Modifier.weight(1f, false),
+                autoSize = androidx.compose.foundation.text.TextAutoSize.StepBased(18.sp, if (focus) 112.sp else 48.sp))
+            Text(metric.unit, Modifier.padding(start = 10.dp), color = colors.onSurfaceVariant, fontFamily = flex)
         }
     }
 }

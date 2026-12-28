@@ -6,17 +6,11 @@ Pixel phone companion for workouts recorded with Fitbit on Wear OS. This is an i
 
 Android 17 shows elapsed time in the status bar. Tap the chip to expand heart rate and distance, then tap the card to open the workout dashboard. These screenshots use sample data.
 
-<img src="docs/chip.png" alt="Status bar timer" width="23%"> <img src="docs/expanded.png" alt="Expanded live metrics" width="23%"> <img src="docs/live-update.png" alt="Notification shade" width="23%"> <img src="docs/dashboard.png" alt="Workout modal" width="23%">
+<img src="docs/chip.png" alt="Status bar timer" width="23%"> <img src="docs/expanded.png" alt="Expanded live metrics" width="23%"> <img src="docs/live-update.png" alt="Notification shade" width="23%"> <img src="docs/dashboard.png" alt="Full-screen workout dashboard" width="23%">
 
-[Watch the floating dashboard open from a notification](docs/dashboard.mp4) on an Android 17 emulator.
+[Watch a notification open the full-screen dashboard](docs/dashboard.mp4) on an Android 17 emulator. Android handles the launch animation. No overlay permission is required.
 
-## Notification animation
-
-The dashboard uses Hearth’s Quick Settings motion. The card expands over 320 ms and closes over 210 ms. If Android supplies no tap bounds, it grows from the center at 76% scale.
-
-By default Android also animates the notification into an activity, which can briefly fill the screen. To skip that launch, open **Workout → Setup → Floating dashboard**, select **Workout** in Settings and enable **Display over other apps**. This optional permission allows drawing over other apps. Workout uses it to show the dashboard directly after a notification tap on an unlocked phone. Android still controls how quickly the notification shade closes.
-
-Return to Workout after changing access, then tap a fresh workout notification to test. The in-app preview always uses an activity. To restore the default behavior, turn off the same permission.
+Swipe horizontally between the overview and individual readings. When Fitbit shares only elapsed time, the timer fills the main view. Controls appear only when the watch offers them. Use Back or the down arrow to leave the dashboard and keep recording on the watch.
 
 ## Build and install
 
@@ -41,7 +35,7 @@ adb -s "$WATCH" shell cmd notification allow_listener xyz.draumaz.workout.debug/
 adb -s "$WATCH" shell cmd notification disallow_listener xyz.draumaz.workout.debug/xyz.draumaz.workout.FitbitListener
 ```
 
-For a phone-only notification test, this debug-only receiver accepts a shell broadcast and posts a short-lived sample notification.
+For a phone-only notification test, this debug-only receiver accepts a shell broadcast and posts a short-lived sample notification. Append `--ez timer true` for an elapsed-time-only workout or `--ez compact true` for a session without readings.
 
 ```sh
 adb -s "$PHONE" shell am broadcast -n xyz.draumaz.workout.debug/xyz.draumaz.workout.PreviewReceiver
@@ -49,7 +43,7 @@ adb -s "$PHONE" shell am broadcast -n xyz.draumaz.workout.debug/xyz.draumaz.work
 
 ## Fitbit test matrix
 
-Start with a manual walk or run, then try strength training. Compare watch and phone at start, while moving, paused, resumed and finished. Repeat with ambient mode, screen off and another watch app in front. Check the system chip, redacted lock-screen version, modal dismissal, later reconnection and a second session. Android controls notification promotion and how much private content is visible on the lock screen.
+Start with a manual walk or run, then try strength training. Compare watch and phone at start, while moving, paused, resumed and finished. Repeat with ambient mode, screen off and another watch app in front. Check the system chip, redacted lock-screen version, dashboard dismissal, later reconnection and a second session. Android controls notification promotion and how much private content is visible on the lock screen.
 
 ```sh
 adb -s "$WATCH" shell pm list packages | grep -Ei 'fitbit|fitness|health'

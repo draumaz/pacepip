@@ -1,18 +1,7 @@
 <resources>
-    <style name="DashboardTheme" parent="android:style/Theme.Material.Light.NoActionBar">
-        <item name="android:windowIsTranslucent">true</item>
-        <item name="android:windowBackground">@android:color/transparent</item>
-        <item name="android:windowNoTitle">true</item>
-        <item name="android:windowIsFloating">false</item>
-        <item name="android:backgroundDimEnabled">false</item>
+    <style name="DashboardTheme" parent="android:style/Theme.Material.NoActionBar">
         <item name="android:windowDisablePreview">true</item>
-        <item name="android:windowSplashScreenBackground">@android:color/transparent</item>
-        <item name="android:windowSplashScreenAnimatedIcon">@android:color/transparent</item>
-        <item name="android:windowSplashScreenAnimationDuration">0</item>
-        <item name="android:windowAnimationStyle">@style/DashboardAnimation</item>
-    </style>
-    <style name="DashboardAnimation" parent="@android:style/Animation">
-        <item name="android:windowEnterAnimation">@anim/dashboard_none</item>
-        <item name="android:windowExitAnimation">@anim/dashboard_none</item>
+        <item name="android:windowBackground">@android:color/system_neutral1_10</item>
+        <item name="android:windowLightStatusBar">true</item>
     </style>
 </resources>
