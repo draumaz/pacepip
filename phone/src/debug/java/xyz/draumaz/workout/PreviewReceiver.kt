@@ -9,7 +9,18 @@ class PreviewReceiver : BroadcastReceiver() {
     override fun onReceive(context: Context, intent: Intent) {
         if (Phone.workout.value != null) return
         val now = System.currentTimeMillis()
-        val sample = if (intent.getBooleanExtra("timer", false)) {
+        val sample = if (intent.getBooleanExtra("passive", false)) {
+            // One synthetic batch. Let the readings expire while the clock keeps moving.
+            val batch = PassiveMetrics(0).apply {
+                heartRate(119_000, 114.0)
+                interval(Metric.DISTANCE, 0, 120_000, 180.0)
+                interval(Metric.STEPS, 0, 120_000, 228.0)
+                dailyCalories(0, 800.0)
+                dailyCalories(120_000, 810.0)
+            }
+            Workout(type = "Walking", at = now, elapsed = 120_000, demo = true,
+                passive = batch.snapshot(now, 120_000))
+        } else if (intent.getBooleanExtra("timer", false)) {
             Workout(type = "Aerobics", at = now, elapsed = 4321000, demo = true)
         } else if (intent.getBooleanExtra("compact", false)) {
             Workout(type = "Walking", at = now, demo = true)

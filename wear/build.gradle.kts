@@ -7,6 +7,7 @@ android {
     compileSdk { version = release(37) { minorApiLevel = 2 } }
     defaultConfig {
         applicationId = "xyz.draumaz.workout"
+        testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
         minSdk = 30
         targetSdk = 36
         versionCode = 1
@@ -19,7 +20,11 @@ android {
     }
 }
 dependencies {
+    androidTestImplementation("androidx.test:runner:1.7.0")
+    androidTestImplementation("junit:junit:4.13.2")
     implementation(project(":shared"))
+    implementation("androidx.fragment:fragment:1.9.2")
+    implementation("androidx.health:health-services-client:1.1.0")
     implementation("androidx.wear:wear-ongoing:1.1.1")
     implementation(platform("androidx.compose:compose-bom:2026.12.00"))
     implementation("androidx.activity:activity-compose:1.13.1")

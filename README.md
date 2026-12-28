@@ -35,10 +35,35 @@ adb -s "$WATCH" shell cmd notification allow_listener xyz.draumaz.workout.debug/
 adb -s "$WATCH" shell cmd notification disallow_listener xyz.draumaz.workout.debug/xyz.draumaz.workout.FitbitListener
 ```
 
-For a phone-only notification test, this debug-only receiver accepts a shell broadcast and posts a short-lived sample notification. Append `--ez timer true` for an elapsed-time-only workout or `--ez compact true` for a session without readings.
+For a phone-only notification test, this debug-only receiver accepts a shell broadcast and posts a short-lived sample notification. Append `--ez passive true` for a walking preview with one synthetic sensor batch that expires after 25 seconds. Use `--ez timer true` for an elapsed-time-only workout or `--ez compact true` for a session without readings.
 
 ```sh
 adb -s "$PHONE" shell am broadcast -n xyz.draumaz.workout.debug/xyz.draumaz.workout.PreviewReceiver
+```
+
+## Optional passive readings
+
+Open Workout on the watch and scroll down after enabling notification access. **Motion & energy** requests activity recognition for estimated steps, distance and calories. **Heart rate** and the separate **Allow background** step let Wear Health Services deliver heart rate while Fitbit is in front. Grant only the sources you want. Use **App settings** to review or revoke access. Without either source the original Fitbit notification mirror still works.
+
+The watch checks passive capabilities at runtime and subscribes only during a detected, unpaused Fitbit workout. Demos never subscribe. The watch does not start another exercise, turn on GPS, request a wake lock or force sensor flushes. Fitbit readings have priority while fresh. Health Services may batch samples for longer than the 25-second display window, particularly in ambient mode. A heartbeat never refreshes the age of a measurement.
+
+- Heart rate comes from the most recent valid sample. Values flagged as unreliable or off-wrist are ignored.
+- For walks and runs, the watch adds steps and distance intervals received since monitoring began. Intervals crossing a start or resume are excluded. Average pace uses elapsed time and distance.
+- Energy uses differences between daily calorie readings, including resting expenditure. The first sample, a resume or a counter reset establishes a new baseline.
+- The ≈ symbol marks estimates. Late starts, missing intervals and process restarts can cause undercounting. These figures may differ from Fitbit's session totals.
+
+The watch sends session changes immediately and a heartbeat every ten seconds during a real workout. With the dashboard open, the viewing phone can receive additional samples at two-second intervals. This request expires after 30 seconds unless renewed. The listener schedules no heartbeats while idle.
+
+## Emulator checks
+
+The shared unit tests cover sample age, source priority, interval overlap, pauses and counter resets. The Wear instrumentation suite feeds synthetic Android Health Services data through the parser and shared decoder. Its registration test requires a dedicated Wear OS emulator with activity recognition granted. Set `WEAR_AVD` to the emulator serial and run the following on that emulator only.
+
+```sh
+./gradlew :wear:assembleDebug :wear:assembleDebugAndroidTest
+adb -s "$WEAR_AVD" install -r wear/build/outputs/apk/debug/wear-debug.apk
+adb -s "$WEAR_AVD" install -r wear/build/outputs/apk/androidTest/debug/wear-debug-androidTest.apk
+adb -s "$WEAR_AVD" shell pm grant xyz.draumaz.workout.debug android.permission.ACTIVITY_RECOGNITION
+adb -s "$WEAR_AVD" shell am instrument -w xyz.draumaz.workout.debug.test/androidx.test.runner.AndroidJUnitRunner
 ```
 
 ## Fitbit test matrix
@@ -50,7 +75,7 @@ adb -s "$WATCH" shell pm list packages | grep -Ei 'fitbit|fitness|health'
 adb -s "$WATCH" logcat -s WorkoutProbe:D
 ```
 
-The debug probe prints the source package, field names, workout category and recognized controls. Avoid collecting unrelated notification contents. Compare recognized controls with the watch UI before trying them on a disposable workout. An acknowledgement means the watch dispatched a Fitbit action. Watch state changes only after Fitbit updates its notification. An end action may require further confirmation on the watch.
+The debug probe prints the source package, field names, workout category and recognized controls. Passive diagnostics include supported types, batch size, callback gap and newest sample age in milliseconds. They omit raw values. Compare the same walking route with optional permissions off and on. Measure battery over repeated equal-length runs with consistent display settings and wireless debugging disconnected. Collect logs after reconnecting. Avoid collecting unrelated notification contents. Compare recognized controls with the watch UI before trying them on a disposable workout. An acknowledgement means the watch dispatched a Fitbit action. Watch state changes only after Fitbit updates its notification. An end action may require further confirmation on the watch.
 
 ## Data and constraints
 

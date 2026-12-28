@@ -33,7 +33,10 @@ import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.*
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.lifecycle.repeatOnLifecycle
 import kotlinx.coroutines.delay
 
 private val flex = FontFamily(Font(R.font.google_sans_flex, variationSettings = FontVariation.Settings(
@@ -199,19 +202,32 @@ private fun DashboardContent(intent: Intent, finish: () -> Unit) {
             fallback = null
         }
         val workout = if (preview) sample else live ?: fallback
+        val lifecycle = LocalLifecycleOwner.current.lifecycle
+        LaunchedEffect(lifecycle, live?.id, live?.paused, preview) {
+            val session = live?.takeUnless { preview || it.demo || it.paused } ?: return@LaunchedEffect
+            lifecycle.repeatOnLifecycle(Lifecycle.State.RESUMED) {
+                while (true) {
+                    Phone.viewing(context, session.id)
+                    delay(20_000)
+                }
+            }
+        }
         var now by remember { mutableLongStateOf(System.currentTimeMillis()) }
         var confirm by remember(workout?.id) { mutableStateOf(false) }
         var seen by remember { mutableStateOf(false) }
         LaunchedEffect(workout?.id) {
             if (workout != null) seen = true else if (seen) finish()
         }
-        LaunchedEffect(Unit) {
-            while (true) {
-                now = System.currentTimeMillis()
-                if (preview) {
-                    sample = if (sample.readings().isEmpty()) sample.advance(now) else sample.simulate(now)
+        LaunchedEffect(lifecycle) {
+            lifecycle.repeatOnLifecycle(Lifecycle.State.STARTED) {
+                while (true) {
+                    now = System.currentTimeMillis()
+                    if (preview) {
+                        sample = if (sample.passive.isNotEmpty() || sample.readings().isEmpty()) sample.advance(now)
+                        else sample.simulate(now)
+                    }
+                    delay(1000)
                 }
-                delay(1000)
             }
         }
         fun perform(action: Action) {
@@ -274,7 +290,7 @@ private fun DashboardContent(intent: Intent, finish: () -> Unit) {
 
 @Composable
 private fun Summary(w: Workout, now: Long, modifier: Modifier) {
-    val readings = w.readings()
+    val readings = w.readings(now)
     val elapsed = w.time(now)
     val heightPx = androidx.compose.ui.platform.LocalWindowInfo.current.containerSize.height
     val compact = heightPx < with(androidx.compose.ui.platform.LocalDensity.current) { 520.dp.toPx() }
@@ -283,9 +299,10 @@ private fun Summary(w: Workout, now: Long, modifier: Modifier) {
         horizontalAlignment = Alignment.CenterHorizontally) {
         val message = when {
             w.stale(now) -> "Connection lost. Showing the last watch update."
+            readings.isEmpty() && now - w.sampled > STALE -> "Waiting for fresh readings"
             readings.isEmpty() && elapsed == null -> "Waiting for readings from Fitbit…"
             readings.isEmpty() -> "Fitbit is sharing elapsed time only."
-            now - w.sampled > STALE -> "Waiting for fresh readings"
+            readings.any { it.value.startsWith("≈") } -> "≈ indicates a watch estimate"
             else -> null
         }
         if (readings.isNotEmpty()) {
@@ -333,6 +350,7 @@ private fun Metric(metric: Reading, modifier: Modifier, focus: Boolean) {
                 "Heart rate" -> Icons.Rounded.Favorite
                 "Distance" -> Icons.Rounded.Route
                 "Energy" -> Icons.Rounded.LocalFireDepartment
+                "Steps" -> Icons.AutoMirrored.Rounded.DirectionsWalk
                 else -> Icons.Rounded.Speed
             }, null, tint = if (metric.name == "Heart rate") colors.error else colors.primary)
             Text(metric.name, color = colors.onSurfaceVariant, style = MaterialTheme.typography.titleMedium)

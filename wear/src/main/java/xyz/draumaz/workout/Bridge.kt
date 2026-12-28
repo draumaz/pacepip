@@ -23,24 +23,25 @@ object Mirror {
     var actions = emptyMap<Action, PendingIntent>()
     private var lastCommand = 0L
 
-    fun publish(context: Context, workout: Workout) {
+    fun publish(workout: Workout) {
+        val previous = current.value
         current.value = workout.takeUnless { it.ended }
-        context.broadcast(STATE, workout.encode())
+        listener?.changed(previous, workout)
     }
 
-    fun toggleDemo(context: Context) {
+    fun toggleDemo() {
         if (!BuildConfig.DEBUG || listener == null) return
         val old = current.value
-        if (old == null) publish(context, Workout.demo(System.currentTimeMillis()))
-        else if (old.demo) publish(context, old.copy(ended = true, at = System.currentTimeMillis()))
+        if (old == null) publish(Workout.demo(System.currentTimeMillis()))
+        else if (old.demo) publish(old.copy(ended = true, at = System.currentTimeMillis()))
     }
 
-    fun command(context: Context, cmd: Command): Boolean {
+    fun command(cmd: Command): Boolean {
         val old = current.value ?: return false
         val now = System.currentTimeMillis()
         if (!old.allows(cmd, now) || cmd.at <= lastCommand || listener == null) return false
         lastCommand = cmd.at
-        if (old.demo) publish(context, old.simulate(now, cmd.action))
+        if (old.demo) publish(old.simulate(now, cmd.action))
         else {
             val target = actions[cmd.action] ?: return false
             try { target.send() } catch (_: PendingIntent.CanceledException) { return false }
@@ -57,11 +58,15 @@ class Bridge : WearableListenerService() {
                 QUERY -> {
                     val client = Wearable.getMessageClient(app)
                     client.sendMessage(event.sourceNodeId, STATUS, Mirror.status.value.toByteArray())
-                    Mirror.current.value?.let { client.sendMessage(event.sourceNodeId, STATE, it.encode()) }
+                    Mirror.listener?.snapshot()?.let { client.sendMessage(event.sourceNodeId, STATE, it.encode()) }
+                }
+                VIEWING -> {
+                    if (event.data.decodeToString() == Mirror.current.value?.id)
+                        Mirror.listener?.viewing(event.sourceNodeId)
                 }
                 COMMAND -> {
                     val cmd = Command.decode(event.data) ?: return@post
-                    val result = Mirror.command(app, cmd)
+                    val result = Mirror.command(cmd)
                     Wearable.getMessageClient(app).sendMessage(event.sourceNodeId, ACK,
                         (cmd.token + " " + result).toByteArray())
                 }
@@ -72,27 +77,87 @@ class Bridge : WearableListenerService() {
 
 class FitbitListener : NotificationListenerService() {
     private var key: String? = null
-    private val heartbeat = object : Runnable {
-        override fun run() {
-            if (Mirror.listener !== this@FitbitListener) return
-            val now = System.currentTimeMillis()
-            Mirror.current.value?.let {
-                Mirror.publish(applicationContext, if (it.demo) it.simulate(now) else it.advance(now))
-            }
-            Mirror.handler.postDelayed(this, if (Mirror.current.value?.demo == true) 4000 else 10000)
-        }
+    private val health by lazy { WatchHealth(applicationContext, ::samplesChanged) }
+    private var viewer: String? = null
+    private var viewingUntil = 0L
+    private var sentAt = 0L
+    private val deliverSamples = Runnable {
+        val node = viewer ?: return@Runnable
+        if (SystemClock.elapsedRealtime() >= viewingUntil) return@Runnable
+        val state = snapshot() ?: return@Runnable
+        if (state.demo || state.paused) return@Runnable
+        sentAt = SystemClock.elapsedRealtime()
+        Wearable.getMessageClient(applicationContext).sendMessage(node, STATE, state.encode())
+    }
+    private val heartbeat = Runnable {
+        val current = Mirror.current.value ?: return@Runnable
+        val now = System.currentTimeMillis()
+        val next = if (current.demo) current.simulate(now) else current.advance(now)
+        Mirror.current.value = next
+        send(next)
+    }
+
+    fun snapshot(): Workout? {
+        val now = System.currentTimeMillis()
+        return Mirror.current.value?.advance(now)?.copy(passive = health.snapshot(now))
+    }
+
+    fun viewing(node: String) {
+        val now = SystemClock.elapsedRealtime()
+        val opening = viewer != node || now >= viewingUntil
+        viewer = node
+        viewingUntil = now + 30_000
+        if (opening) samplesChanged()
+    }
+
+    fun refreshPermissions() {
+        health.sync(Mirror.current.value)
+    }
+
+    fun changed(previous: Workout?, next: Workout) {
+        if (previous?.id != next.id || next.ended) viewingUntil = 0
+        health.sync(next)
+        if (next.ended || previous?.id != next.id || next.paused != previous.paused ||
+            next.actions != previous.actions || next.type != previous.type || next.demo ||
+            (next.elapsed == null) != (previous.elapsed == null)) {
+            send(next)
+        } else samplesChanged()
+    }
+
+    private fun samplesChanged() {
+        val current = Mirror.current.value ?: return
+        if (current.demo || current.paused) return
+        val now = SystemClock.elapsedRealtime()
+        if (now >= viewingUntil || Mirror.handler.hasCallbacks(deliverSamples)) return
+        // Between regular broadcasts, only the viewing phone needs fast updates.
+        // Leave the heartbeat deadline intact for any other connected nodes.
+        Mirror.handler.postDelayed(deliverSamples, (sentAt + 2000 - now).coerceAtLeast(0))
+    }
+
+    private fun cancelUpdates() {
+        Mirror.handler.removeCallbacks(heartbeat)
+        Mirror.handler.removeCallbacks(deliverSamples)
+    }
+
+    private fun send(workout: Workout) {
+        cancelUpdates()
+        sentAt = SystemClock.elapsedRealtime()
+        val state = workout.copy(passive = health.snapshot(System.currentTimeMillis()))
+        applicationContext.broadcast(STATE, state.encode())
+        if (!workout.ended) Mirror.handler.postDelayed(heartbeat, if (workout.demo) 4_000L else 10_000L)
     }
 
     override fun onListenerConnected() {
         Mirror.listener = this
         Mirror.status.value = "Listening for Fitbit"
         activeNotifications?.forEach(::onNotificationPosted)
-        Mirror.handler.removeCallbacks(heartbeat)
-        Mirror.handler.postDelayed(heartbeat, 5000)
     }
 
     override fun onListenerDisconnected() {
-        Mirror.handler.removeCallbacks(heartbeat)
+        cancelUpdates()
+        viewer = null
+        viewingUntil = 0
+        health.sync(null)
         Mirror.listener = null
         Mirror.current.value = null
         Mirror.actions = emptyMap()
@@ -100,11 +165,16 @@ class FitbitListener : NotificationListenerService() {
         Mirror.status.value = "Listener disconnected"
     }
 
+    override fun onDestroy() {
+        if (Mirror.listener === this) onListenerDisconnected()
+        super.onDestroy()
+    }
+
     override fun onNotificationRemoved(sbn: StatusBarNotification) {
         if (key != sbn.key) return
         key = null
         Mirror.actions = emptyMap()
-        Mirror.current.value?.let { Mirror.publish(this, it.copy(ended = true, at = System.currentTimeMillis())) }
+        Mirror.current.value?.let { Mirror.publish(it.copy(ended = true, at = System.currentTimeMillis())) }
         Mirror.status.value = "Listening for Fitbit"
     }
 
@@ -163,7 +233,7 @@ class FitbitListener : NotificationListenerService() {
         key = sbn.key
         Mirror.actions = buttons
         Mirror.status.value = "Fitbit connected"
-        Mirror.publish(this, next)
+        Mirror.publish(next)
     }
 
     @androidx.annotation.RequiresApi(37)

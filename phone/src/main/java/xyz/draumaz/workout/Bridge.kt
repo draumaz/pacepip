@@ -55,6 +55,12 @@ object Phone {
         }
     }
 
+    fun viewing(context: Context, id: String) {
+        val node = source ?: return
+        if (workout.value?.id != id) return
+        Wearable.getMessageClient(context).sendMessage(node, VIEWING, id.encodeToByteArray())
+    }
+
     fun send(context: Context, current: Workout, action: Action) {
         val remote = source ?: return
         val command = Command(current.id, action, System.currentTimeMillis())
@@ -109,7 +115,7 @@ internal fun Context.notifyWorkout(w: Workout, preview: Boolean = false) {
         .apply { setSound(null, null); enableVibration(false) })
     val now = System.currentTimeMillis()
     val time = w.time(now)
-    val metrics = w.readings().take(2).takeIf { now - w.sampled <= STALE }.orEmpty()
+    val metrics = w.readings(now).take(2)
     val title = (if (w.demo) "Demo · " else "") + w.type + (if (w.paused) " · Paused" else "")
     val id = if (preview) 2 else 1
     // A process restart should still open directly onto the same workout. Only live state
