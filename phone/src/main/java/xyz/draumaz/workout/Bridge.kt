@@ -9,7 +9,7 @@ import android.os.Looper
 import androidx.annotation.RequiresApi
 import com.google.android.gms.wearable.*
 import kotlinx.coroutines.flow.MutableStateFlow
-import xyz.draumaz.workout.shared.R
+import androidx.annotation.DrawableRes
 
 object Phone {
     val main = Handler(Looper.getMainLooper())
@@ -89,6 +89,18 @@ class Bridge : WearableListenerService() {
     }
 }
 
+@DrawableRes
+private fun workoutIcon(type: String) = when (type.trim().lowercase()) {
+    "running" -> R.drawable.ic_directions_run
+    "walking" -> R.drawable.ic_directions_walk
+    "cycling" -> R.drawable.ic_directions_bike
+    "strength" -> R.drawable.ic_fitness_center
+    "aerobics" -> R.drawable.ic_sports_gymnastics
+    "swimming", "плавание" -> R.drawable.ic_pool
+    "yoga", "йога" -> R.drawable.ic_self_improvement
+    else -> R.drawable.ic_timer
+}
+
 internal fun Context.notifyWorkout(w: Workout, preview: Boolean = false) {
     val manager = getSystemService(NotificationManager::class.java)
     if (!manager.areNotificationsEnabled()) return
@@ -110,7 +122,7 @@ internal fun Context.notifyWorkout(w: Workout, preview: Boolean = false) {
     val flags = PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT
     val tap = PendingIntent.getActivity(this, id, target, flags)
     val builder = Notification.Builder(this, channel)
-        .setSmallIcon(R.drawable.pulse)
+        .setSmallIcon(workoutIcon(w.type))
         .setContentTitle(title)
         .setContentText(if (w.paused) time?.let(::duration) else null)
         .setContentIntent(tap)
