@@ -89,7 +89,8 @@ class Bridge : WearableListenerService() {
     }
 }
 
-internal fun Context.notifyWorkout(w: Workout, preview: Boolean = false) {
+internal fun Context.notifyWorkout(w: Workout, preview: Boolean = false,
+    useOverlay: Boolean = android.provider.Settings.canDrawOverlays(this)) {
     val manager = getSystemService(NotificationManager::class.java)
     if (!manager.areNotificationsEnabled()) return
     val channel = "live"
@@ -101,18 +102,21 @@ internal fun Context.notifyWorkout(w: Workout, preview: Boolean = false) {
     val title = (if (w.demo) "Demo · " else "") + w.type + (if (w.paused) " · Paused" else "")
     val id = if (preview) 2 else 1
     // A process restart should still open directly onto the same workout. Only live state
-    // can authorize controls. Android owns the transition from this notification.
+    // can authorize controls.
     val target = Intent(this, Dashboard::class.java)
         .putExtra("snapshot", w.copy(actions = emptySet()).encode())
         .putExtra("fromNotification", true)
         .putExtra("preview", preview)
         .putExtra("started", w.at)
+    val flags = PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT
+    val tap = if (useOverlay) {
+        PendingIntent.getBroadcast(this, id, target.setClass(this, OverlayReceiver::class.java), flags)
+    } else PendingIntent.getActivity(this, id, target, flags)
     val builder = Notification.Builder(this, channel)
         .setSmallIcon(R.drawable.pulse)
         .setContentTitle(title)
         .setContentText(if (w.paused) time?.let(::duration) else null)
-        .setContentIntent(PendingIntent.getActivity(this, id, target,
-            PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT))
+        .setContentIntent(tap)
         .setOngoing(true).setOnlyAlertOnce(true).setLocalOnly(true)
         .setTimeoutAfter(STALE).setShowWhen(time != null && !w.paused)
         .setVisibility(Notification.VISIBILITY_PRIVATE)

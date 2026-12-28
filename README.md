@@ -8,6 +8,16 @@ Android 17 shows elapsed time in the status bar. Tap the chip to expand heart ra
 
 <img src="docs/chip.png" alt="Status bar timer" width="23%"> <img src="docs/expanded.png" alt="Expanded live metrics" width="23%"> <img src="docs/live-update.png" alt="Notification shade" width="23%"> <img src="docs/dashboard.png" alt="Workout modal" width="23%">
 
+[Watch the floating dashboard open from a notification](docs/dashboard.mp4) on an Android 17 emulator.
+
+## Notification animation
+
+The dashboard uses Hearth’s Quick Settings motion. The card expands over 320 ms and closes over 210 ms. If Android supplies no tap bounds, it grows from the center at 76% scale.
+
+By default Android also animates the notification into an activity, which can briefly fill the screen. To skip that launch, open **Workout → Setup → Floating dashboard**, select **Workout** in Settings and enable **Display over other apps**. This optional permission allows drawing over other apps. Workout uses it to show the dashboard directly after a notification tap on an unlocked phone. Android still controls how quickly the notification shade closes.
+
+Return to Workout after changing access, then tap a fresh workout notification to test. The in-app preview always uses an activity. To restore the default behavior, turn off the same permission.
+
 ## Build and install
 
 Use JDK 17 and Android SDK 37.2. The phone supports Android 14 and later, with promoted notifications on Android 16 and later. The watch targets Wear OS API 36 and supports API 30 and later.
