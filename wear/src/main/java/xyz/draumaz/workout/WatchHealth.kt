@@ -30,6 +30,9 @@ class WatchHealth(private val context: Context, private val updated: () -> Unit)
     private var generation = 0
     private var requested = emptySet<DataType<*, *>>()
     private var registered = false
+    private var expected = emptySet<Metric>()
+    private var distanceAt: Long? = null
+    private var distanceElapsed: Long? = null
     private var previousBatch: Long? = null
 
     companion object {
@@ -41,6 +44,9 @@ class WatchHealth(private val context: Context, private val updated: () -> Unit)
         if (session != real?.id) {
             stop()
             session = real?.id
+            expected = emptySet()
+            distanceAt = null
+            distanceElapsed = null
             metrics = PassiveMetrics(SystemClock.elapsedRealtime())
         }
         if (real == null || real.paused) {
@@ -61,6 +67,7 @@ class WatchHealth(private val context: Context, private val updated: () -> Unit)
         }
         if (types.isEmpty()) {
             stop()
+            expected = emptySet()
             status.value = "No metric access"
             return
         }
@@ -81,6 +88,12 @@ class WatchHealth(private val context: Context, private val updated: () -> Unit)
                     if (supported.isEmpty()) {
                         status.value = "No supported metrics"
                         return@addListener
+                    }
+                    expected = buildSet {
+                        if (DataType.HEART_RATE_BPM in supported) add(Metric.HEART_RATE)
+                        if (DataType.CALORIES_DAILY in supported) add(Metric.CALORIES)
+                        if (DataType.DISTANCE in supported) add(Metric.DISTANCE)
+                        if (DataType.STEPS in supported) add(Metric.STEPS)
                     }
                     val config = PassiveListenerConfig.Builder().setDataTypes(supported).build()
                     client.setPassiveListenerCallback(config, context.mainExecutor, callback(token))
@@ -103,11 +116,25 @@ class WatchHealth(private val context: Context, private val updated: () -> Unit)
         registered = false
     }
 
-    fun snapshot(now: Long) = if (registered) metrics.snapshot(now, SystemClock.elapsedRealtime()) else emptyMap()
+    fun attach(workout: Workout): Workout {
+        if (session != workout.id || workout.ended || workout.demo) return workout
+        val samples = metrics.snapshot(System.currentTimeMillis(), SystemClock.elapsedRealtime())
+            .filterKeys { it in expected && !(workout.paused && it == Metric.HEART_RATE) }
+        // Freeze the pace numerator alongside distance, including through pauses.
+        val point = samples[Metric.DISTANCE]
+        if (point != null && (distanceAt != metrics.distanceTime || distanceElapsed == null)) {
+            distanceAt = metrics.distanceTime
+            distanceElapsed = workout.elapsed?.let { (it - (workout.at - point.at)).coerceAtLeast(0) }
+        }
+        return workout.copy(passive = samples, expected = expected,
+            distanceElapsed = distanceElapsed.takeIf { point != null })
+    }
 
     private fun callback(token: Int) = object : PassiveListenerCallback {
         override fun onRegistered() {
-            if (token == generation) status.value = "Waiting for watch readings"
+            if (token != generation) return
+            status.value = "Waiting for watch readings"
+            updated()
         }
         override fun onRegistrationFailed(throwable: Throwable) {
             if (token == generation) failed(throwable)
@@ -116,6 +143,7 @@ class WatchHealth(private val context: Context, private val updated: () -> Unit)
             if (token != generation) return
             stop()
             metrics = PassiveMetrics(SystemClock.elapsedRealtime())
+            expected = emptySet()
             status.value = "Metric access lost"
             updated()
         }

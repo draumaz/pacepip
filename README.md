@@ -35,7 +35,7 @@ adb -s "$WATCH" shell cmd notification allow_listener xyz.draumaz.workout.debug/
 adb -s "$WATCH" shell cmd notification disallow_listener xyz.draumaz.workout.debug/xyz.draumaz.workout.FitbitListener
 ```
 
-For a phone-only notification test, this debug-only receiver accepts a shell broadcast and posts a short-lived sample notification. Append `--ez passive true` for a walking preview with one synthetic sensor batch that expires after 25 seconds. Use `--ez timer true` for an elapsed-time-only workout or `--ez compact true` for a session without readings.
+For a phone-only notification test, this debug-only receiver accepts a shell broadcast and posts a short-lived sample notification. Append `--ez passive true` for a walking preview with one synthetic sensor batch to check pulse expiry and retained totals. Use `--ez timer true` for an elapsed-time-only workout or `--ez compact true` for a session without readings.
 
 ```sh
 adb -s "$PHONE" shell am broadcast -n xyz.draumaz.workout.debug/xyz.draumaz.workout.PreviewReceiver
@@ -45,7 +45,7 @@ adb -s "$PHONE" shell am broadcast -n xyz.draumaz.workout.debug/xyz.draumaz.work
 
 Open Workout on the watch and scroll down after enabling notification access. **Motion & energy** requests activity recognition for estimated steps, distance and calories. **Heart rate** and the separate **Allow background** step let Wear Health Services deliver heart rate while Fitbit is in front. Grant only the sources you want. Use **App settings** to review or revoke access. Without either source the original Fitbit notification mirror still works.
 
-The watch checks passive capabilities at runtime and subscribes only during a detected, unpaused Fitbit workout. Demos never subscribe. The watch does not start another exercise, turn on GPS, request a wake lock or force sensor flushes. Fitbit readings have priority while fresh. Health Services may batch samples for longer than the 25-second display window, particularly in ambient mode. A heartbeat never refreshes the age of a measurement.
+The watch checks passive capabilities at runtime and subscribes only during a detected, unpaused Fitbit workout. Demos never subscribe. The watch does not start another exercise, turn on GPS, request a wake lock or force sensor flushes. Fitbit readings have priority while fresh. Health Services may batch samples for longer than the 25-second display window, particularly in ambient mode. A heartbeat never refreshes the age of a measurement. Supported metrics have reserved slots. A dash indicates no current reading. After 25 seconds heart rate clears, while cumulative estimates retain their original timestamp and show their age until the next batch or the end of the session.
 
 - Heart rate comes from the most recent valid sample. Values flagged as unreliable or off-wrist are ignored.
 - For walks and runs, the watch adds steps and distance intervals received since monitoring began. Intervals crossing a start or resume are excluded. Average pace uses elapsed time and distance.

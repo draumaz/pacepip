@@ -302,6 +302,7 @@ private fun Summary(w: Workout, now: Long, modifier: Modifier) {
             readings.isEmpty() && now - w.sampled > STALE -> "Waiting for fresh readings"
             readings.isEmpty() && elapsed == null -> "Waiting for readings from Fitbit…"
             readings.isEmpty() -> "Fitbit is sharing elapsed time only."
+            readings.all { it.value == "—" } -> if (w.paused) "Workout paused" else "Waiting for watch readings…"
             readings.any { it.value.startsWith("≈") } -> "≈ indicates a watch estimate"
             else -> null
         }
@@ -315,7 +316,7 @@ private fun Summary(w: Workout, now: Long, modifier: Modifier) {
                         items.forEachIndexed { index, metric ->
                             val top = if (index == 0) 36.dp else 10.dp
                             val bottom = if (index == items.lastIndex) 36.dp else 10.dp
-                            Metric(metric, Modifier.fillMaxWidth().heightIn(min = height.coerceAtLeast(96.dp))
+                            Metric(metric, now, Modifier.fillMaxWidth().heightIn(min = height.coerceAtLeast(96.dp))
                                 .background(colors.surfaceContainer, RoundedCornerShape(top, top, bottom, bottom)),
                                 items.size == 1)
                         }
@@ -341,7 +342,7 @@ private fun Summary(w: Workout, now: Long, modifier: Modifier) {
 }
 
 @Composable
-private fun Metric(metric: Reading, modifier: Modifier, focus: Boolean) {
+private fun Metric(metric: Reading, now: Long, modifier: Modifier, focus: Boolean) {
     Column(modifier.padding(horizontal = 22.dp, vertical = 12.dp),
         verticalArrangement = Arrangement.Center,
         horizontalAlignment = if (focus) Alignment.CenterHorizontally else Alignment.Start) {
@@ -354,6 +355,10 @@ private fun Metric(metric: Reading, modifier: Modifier, focus: Boolean) {
                 else -> Icons.Rounded.Speed
             }, null, tint = if (metric.name == "Heart rate") colors.error else colors.primary)
             Text(metric.name, color = colors.onSurfaceVariant, style = MaterialTheme.typography.titleMedium)
+            metric.lastSample?.let { now - it }?.takeIf { it > STALE }?.let { age ->
+                Text(if (age < 60_000) "${age / 1000}s ago" else "${age / 60_000}m ago",
+                    color = colors.onSurfaceVariant, style = MaterialTheme.typography.labelMedium)
+            }
         }
         Row(verticalAlignment = Alignment.CenterVertically) {
             Text(metric.value, style = displayStyle, maxLines = 1, modifier = Modifier.weight(1f, false),

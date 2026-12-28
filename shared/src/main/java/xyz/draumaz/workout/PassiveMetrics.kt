@@ -10,6 +10,7 @@ data class WatchSample(val value: Int, val at: Long)
 class PassiveMetrics(private var since: Long) {
     private val latest = mutableMapOf<Metric, WatchSample>()
     private val totals = mutableMapOf<Metric, Double>()
+    val distanceTime get() = latest[Metric.DISTANCE]?.at
     private var lastCalories: Double? = null
     private var calorieTime = -1L
 
@@ -49,7 +50,10 @@ class PassiveMetrics(private var since: Long) {
     }
 
     fun snapshot(now: Long, uptime: Long): Map<Metric, WatchSample> =
-        latest.filterValues { uptime - it.at in 0..STALE }.mapValues { (_, point) ->
+        latest.filter { (kind, point) ->
+            // A pulse expires. Totals remain valid until the session ends.
+            point.at <= uptime && (kind != Metric.HEART_RATE || uptime - point.at <= STALE)
+        }.mapValues { (_, point) ->
             point.copy(at = now - (uptime - point.at))
         }
 }

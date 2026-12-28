@@ -99,7 +99,7 @@ class FitbitListener : NotificationListenerService() {
 
     fun snapshot(): Workout? {
         val now = System.currentTimeMillis()
-        return Mirror.current.value?.advance(now)?.copy(passive = health.snapshot(now))
+        return Mirror.current.value?.advance(now)?.let(health::attach)
     }
 
     fun viewing(node: String) {
@@ -142,7 +142,7 @@ class FitbitListener : NotificationListenerService() {
     private fun send(workout: Workout) {
         cancelUpdates()
         sentAt = SystemClock.elapsedRealtime()
-        val state = workout.copy(passive = health.snapshot(System.currentTimeMillis()))
+        val state = health.attach(workout)
         applicationContext.broadcast(STATE, state.encode())
         if (!workout.ended) Mirror.handler.postDelayed(heartbeat, if (workout.demo) 4_000L else 10_000L)
     }

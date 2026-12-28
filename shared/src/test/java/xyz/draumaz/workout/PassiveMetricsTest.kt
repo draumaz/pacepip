@@ -80,4 +80,29 @@ class PassiveMetricsTest {
         assertEquals("≈08:20", session.readings().last().value)
         assertEquals(session.readings(), session.advance(walk.at + 5000).readings())
     }
+
+    @Test fun calorieGapKeepsTotalAndReservesPulseSlot() {
+        val session = walk.copy(type = "Aerobics", expected = setOf(Metric.HEART_RATE, Metric.CALORIES))
+        assertEquals(listOf("—", "—"), session.readings().map { it.value })
+        metrics.dailyCalories(1000, 100.0)
+        metrics.dailyCalories(2000, 104.0)
+        metrics.heartRate(2000, 79.0)
+        val later = session.copy(passive = metrics.snapshot(100000, 62000))
+        assertEquals(listOf("—", "≈4"), later.readings().map { it.value })
+        assertEquals(40000L, later.readings().last().lastSample)
+        assertEquals(later, Workout.decode(later.encode()))
+        metrics.dailyCalories(63000, 107.0)
+        assertEquals(7, metrics.snapshot(101000, 63000)[Metric.CALORIES]?.value)
+        assertTrue(PassiveMetrics(64000).snapshot(102000, 64000).isEmpty())
+    }
+
+    @Test fun distanceAndPaceHoldThroughPause() {
+        val session = walk.copy(expected = Metric.entries.toSet(), distanceElapsed = 60000,
+            passive = mapOf(Metric.DISTANCE to WatchSample(200, walk.at), Metric.STEPS to WatchSample(225, walk.at)))
+        val later = session.copy(paused = true, at = walk.at + 90000)
+        assertEquals(5, later.readings().size)
+        assertEquals(session.readings(), later.readings())
+        assertEquals(session, Workout.decode(session.encode()))
+        assertEquals("≈05:00", later.copy(paused = false).readings()[3].value)
+    }
 }

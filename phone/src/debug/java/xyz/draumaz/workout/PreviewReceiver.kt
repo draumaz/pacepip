@@ -19,7 +19,7 @@ class PreviewReceiver : BroadcastReceiver() {
                 dailyCalories(120_000, 810.0)
             }
             Workout(type = "Walking", at = now, elapsed = 120_000, demo = true,
-                passive = batch.snapshot(now, 120_000))
+                passive = batch.snapshot(now, 120_000), expected = Metric.entries.toSet())
         } else if (intent.getBooleanExtra("timer", false)) {
             Workout(type = "Aerobics", at = now, elapsed = 4321000, demo = true)
         } else if (intent.getBooleanExtra("compact", false)) {
