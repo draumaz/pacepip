@@ -78,6 +78,17 @@ class Bridge : WearableListenerService() {
 class FitbitListener : NotificationListenerService() {
     private var key: String? = null
     private val health by lazy { WatchHealth(applicationContext, ::samplesChanged) }
+    private val native = FitbitSamples()
+    private var fitbitSource = false
+
+    fun acceptsMetrics() = fitbitSource && Mirror.current.value?.let { !it.demo && !it.paused } == true
+
+    fun metrics(values: Map<FitbitField, Int>) {
+        if (acceptsMetrics() && native.update(values, System.currentTimeMillis())) samplesChanged()
+    }
+
+    private fun enrich(workout: Workout) = native.attach(health.attach(workout))
+
     private var viewer: String? = null
     private var viewingUntil = 0L
     private var sentAt = 0L
@@ -99,7 +110,7 @@ class FitbitListener : NotificationListenerService() {
 
     fun snapshot(): Workout? {
         val now = System.currentTimeMillis()
-        return Mirror.current.value?.advance(now)?.let(health::attach)
+        return Mirror.current.value?.advance(now)?.let(::enrich)
     }
 
     fun viewing(node: String) {
@@ -116,6 +127,9 @@ class FitbitListener : NotificationListenerService() {
 
     fun changed(previous: Workout?, next: Workout) {
         if (previous?.id != next.id || next.ended) viewingUntil = 0
+        native.sync(next)
+        if (next.ended || next.demo) FitbitAccessibility.service?.reset()
+        else if (previous?.id != next.id || previous.paused != next.paused) FitbitAccessibility.service?.requestScan()
         health.sync(next)
         if (next.ended || previous?.id != next.id || next.paused != previous.paused ||
             next.actions != previous.actions || next.type != previous.type || next.demo ||
@@ -142,7 +156,7 @@ class FitbitListener : NotificationListenerService() {
     private fun send(workout: Workout) {
         cancelUpdates()
         sentAt = SystemClock.elapsedRealtime()
-        val state = health.attach(workout)
+        val state = enrich(workout)
         applicationContext.broadcast(STATE, state.encode())
         if (!workout.ended) Mirror.handler.postDelayed(heartbeat, if (workout.demo) 4_000L else 10_000L)
     }
@@ -158,6 +172,9 @@ class FitbitListener : NotificationListenerService() {
         viewer = null
         viewingUntil = 0
         health.sync(null)
+        native.sync(null)
+        fitbitSource = false
+        FitbitAccessibility.service?.reset()
         Mirror.listener = null
         Mirror.current.value = null
         Mirror.actions = emptyMap()
@@ -191,12 +208,7 @@ class FitbitListener : NotificationListenerService() {
         val buttons = n.actions.orEmpty().mapNotNull { button ->
             val intent = button.actionIntent ?: return@mapNotNull null
             if (intent.creatorPackage != pkg) return@mapNotNull null
-            val action = when (button.title.toString().trim().lowercase()) {
-                "pause", "pause workout", "pause exercise" -> Action.PAUSE
-                "resume", "resume workout", "resume exercise" -> Action.RESUME
-                "end", "end workout", "end exercise", "finish workout" -> Action.END
-                else -> return@mapNotNull null
-            }
+            val action = workoutAction(button.title.toString()) ?: return@mapNotNull null
             action to intent
         }.toMap()
         val timer = extras.getBoolean(Notification.EXTRA_SHOW_CHRONOMETER)
@@ -230,6 +242,7 @@ class FitbitListener : NotificationListenerService() {
         if (BuildConfig.DEBUG && old == null) Log.d("WorkoutProbe",
             "Matched workout parts=" + status?.partNames + " types=" + parts.map { it.javaClass.simpleName } +
                 " timed=" + (elapsed != null) + " metrics=" + next.readings().map { it.name })
+        fitbitSource = pkg == FITBIT_PACKAGE
         key = sbn.key
         Mirror.actions = buttons
         Mirror.status.value = "Fitbit connected"

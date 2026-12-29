@@ -1,0 +1,3 @@
+<resources>
+    <string name="fitbit_access_description">Read visible Fitbit workout metrics and send the readings to your paired phone during a workout. This service does not operate controls.</string>
+</resources>

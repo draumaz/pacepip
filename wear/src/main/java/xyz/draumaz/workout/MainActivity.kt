@@ -84,6 +84,14 @@ class MainActivity : ComponentActivity() {
                         }
                     }
                     if (granted) {
+                        val reading by FitbitAccessibility.connected.collectAsState()
+                        Text(if (reading) "Fitbit screen access on" else "Optional Fitbit screen access",
+                            textAlign = TextAlign.Center)
+                        Text(getString(R.string.fitbit_access_description), fontSize = 12.sp, textAlign = TextAlign.Center)
+                        Button(onClick = {
+                            runCatching { startActivity(Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS)) }
+                                .onFailure { startActivity(Intent(Settings.ACTION_SETTINGS)) }
+                        }) { Text("Accessibility") }
                         val healthStatus by WatchHealth.status.collectAsState()
                         Text(healthStatus, textAlign = TextAlign.Center)
                         Text("Optional watch readings during Fitbit workouts. Estimates may differ from Fitbit.",

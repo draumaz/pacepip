@@ -41,6 +41,9 @@ object Phone {
             error.value = null
             pending.value = null
         }
+        if (BuildConfig.DEBUG && next.fitbit.isNotEmpty() && workout.value?.fitbit?.keys != next.fitbit.keys) {
+            android.util.Log.d("WorkoutAccess", "Received Fitbit fields=" + next.fitbit.keys)
+        }
         workout.value = next.takeUnless { it.ended }
         expiry?.let(main::removeCallbacks)
         if (next.ended) {

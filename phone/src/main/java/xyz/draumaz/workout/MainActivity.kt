@@ -351,6 +351,7 @@ private fun Metric(metric: Reading, now: Long, modifier: Modifier, focus: Boolea
                 "Heart rate" -> Icons.Rounded.Favorite
                 "Distance" -> Icons.Rounded.Route
                 "Energy" -> Icons.Rounded.LocalFireDepartment
+                "Active Zone Minutes" -> Icons.Rounded.Timer
                 "Steps" -> Icons.AutoMirrored.Rounded.DirectionsWalk
                 else -> Icons.Rounded.Speed
             }, null, tint = if (metric.name == "Heart rate") colors.error else colors.primary)

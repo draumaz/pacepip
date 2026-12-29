@@ -41,6 +41,16 @@ For a phone-only notification test, this debug-only receiver accepts a shell bro
 adb -s "$PHONE" shell am broadcast -n xyz.draumaz.workout.debug/xyz.draumaz.workout.PreviewReceiver
 ```
 
+## Optional Fitbit screen readings
+
+On the watch, enable notification access first. Open Workout → Accessibility and enable **Workout** in the watch accessibility settings. Return to the Fitbit exercise screen. To opt out, turn off Workout in the same settings.
+
+During an active Fitbit exercise the service reads visible labels from `com.fitbit.FitbitMobile`. It uses English and Russian descriptions, nearby labels and units. Metrics depend on the workout and page. Heart rate, calories, Active Zone Minutes, distance, steps, pace, speed, cadence, elevation gain, laps and floors have parsers. Distances and speeds display in metric units. Active Zone Minutes come directly from Fitbit. The notification stopwatch remains the time source.
+
+The service checks once on connection, workout start or resume, then coalesces Fitbit events into at most one read per second while interactive or every three seconds while noninteractive. There is no screen polling, wake lock, screenshot capture, gesture injection or sign-in. Only recognized numeric fields and sample times accompany the existing workout messages. The service does not send screen text. A visible control by itself cannot trigger a command.
+
+Visit other Fitbit metric pages to populate additional readings. The mirror keeps totals for this session in memory through page switches and pauses. If another app covers Fitbit or ambient mode stops delivering updates, live fields expire after 25 seconds and available fallback readings take over. No hidden page is opened automatically.
+
 ## Optional passive readings
 
 Open Workout on the watch and scroll down after enabling notification access. **Motion & energy** requests activity recognition for estimated steps, distance and calories. **Heart rate** and the separate **Allow background** step let Wear Health Services deliver heart rate while Fitbit is in front. Grant only the sources you want. Use **App settings** to review or revoke access. Without either source the original Fitbit notification mirror still works.
@@ -72,15 +82,15 @@ Start with a manual walk or run, then try strength training. Compare watch and p
 
 ```sh
 adb -s "$WATCH" shell pm list packages | grep -Ei 'fitbit|fitness|health'
-adb -s "$WATCH" logcat -s WorkoutProbe:D
+adb -s "$WATCH" logcat -s WorkoutProbe:D WorkoutAccess:D
 ```
 
-The debug probe prints the source package, field names, workout category and recognized controls. Passive diagnostics include supported types, batch size, callback gap and newest sample age in milliseconds. They omit raw values. Compare the same walking route with optional permissions off and on. Measure battery over repeated equal-length runs with consistent display settings and wireless debugging disconnected. Collect logs after reconnecting. Avoid collecting unrelated notification contents. Compare recognized controls with the watch UI before trying them on a disposable workout. An acknowledgement means the watch dispatched a Fitbit action. Watch state changes only after Fitbit updates its notification. An end action may require further confirmation on the watch.
+WorkoutAccess reports grouped event counts, time between scans in milliseconds of uptime, interactive state, node count, matched field names and recognized controls. The phone logs changes to the set of received Fitbit fields. The debug probe prints the source package, field names, workout category and recognized controls. Passive diagnostics include supported types, batch size, callback gap and newest sample age in milliseconds. They omit raw values. Compare the same walking route with optional permissions off and on. Measure battery over repeated equal-length runs with consistent display settings and wireless debugging disconnected. Collect logs after reconnecting. Avoid collecting unrelated notification contents. Compare recognized controls with the watch UI before trying them on a disposable workout. An acknowledgement means the watch dispatched a Fitbit action. Watch state changes only after Fitbit updates its notification. An end action may require further confirmation on the watch.
 
 ## Data and constraints
 
-The watch observes ongoing notifications from Fitbit packages. It recognizes the workout category and Fitbit’s WhsService channel regardless of language. Common English and Russian titles map to workout types. Other workout titles are preserved when available. The tested notification used a Wear OS Ongoing Activity stopwatch named `elapsedTime` and provided no other readings or controls. No duplicate exercise recording, independent sensor sampling, Accessibility or Shizuku access is used. The app keeps workout state in memory and sends snapshots and immediate commands over the Wear OS Data Layer, which can use Google infrastructure when Bluetooth is unavailable. No application backend or workout history is used.
+The watch observes ongoing notifications from Fitbit packages. It recognizes the workout category and Fitbit’s WhsService channel regardless of language. Common English and Russian titles map to workout types. Other workout titles are preserved when available. The tested notification used a Wear OS Ongoing Activity stopwatch named `elapsedTime` and provided no other readings or controls. No duplicate exercise recording, independent sensor sampling or Shizuku access is used. The app keeps workout state in memory and sends snapshots and immediate commands over the Wear OS Data Layer, which can use Google infrastructure when Bluetooth is unavailable. No application backend or workout history is used.
 
 A watch heartbeat refreshes session connectivity independently of metric timestamps. After 25 seconds without an update the phone stops the timer, disables commands and removes the notification. The dashboard clears after 90 seconds. Reopening the phone app requests the current watch state. No end command is persisted or retried. The watch rejects commands for the wrong session, stale requests and actions its current notification does not offer.
 
-The companion depends on Fitbit exposing data in an accessible ongoing notification. A hidden field or missing action needs further device investigation. A silent watch, a disconnected listener or a killed process may delay updates.
+The companion depends on a recognizable ongoing Fitbit notification to identify the session. A hidden field or missing action needs further device investigation. A silent watch, a disconnected listener or a killed process may delay updates.

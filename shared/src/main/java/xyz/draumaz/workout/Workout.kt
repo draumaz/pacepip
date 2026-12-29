@@ -33,7 +33,8 @@ data class Workout(
     val sampled: Long = at,
     val passive: Map<Metric, WatchSample> = emptyMap(),
     val expected: Set<Metric> = emptySet(),
-    val distanceElapsed: Long? = null
+    val distanceElapsed: Long? = null,
+    val fitbit: Map<FitbitField, WatchSample> = emptyMap()
 ) {
     fun stale(now: Long) = now - at > STALE
     fun time(now: Long) = elapsed?.plus(if (paused || ended) 0L else (now - at).coerceIn(0L, STALE))
@@ -67,16 +68,24 @@ data class Workout(
             out.writeBoolean(ended)
             out.writeLong(sampled)
             // Optional suffix. Older readers stop at sampled.
-            if (passive.isNotEmpty() || expected.isNotEmpty() || distanceElapsed != null) {
+            if (passive.isNotEmpty() || expected.isNotEmpty() || distanceElapsed != null || fitbit.isNotEmpty()) {
                 out.writeByte(passive.size)
                 passive.forEach { (kind, sample) ->
                     out.writeUTF(kind.name)
                     out.writeInt(sample.value)
                     out.writeLong(sample.at)
                 }
-                if (expected.isNotEmpty() || distanceElapsed != null) {
+                if (expected.isNotEmpty() || distanceElapsed != null || fitbit.isNotEmpty()) {
                     out.writeUTF(expected.joinToString(",") { it.name })
                     out.writeLong(distanceElapsed ?: -1L)
+                    if (fitbit.isNotEmpty()) {
+                        out.writeByte(fitbit.size)
+                        fitbit.forEach { (field, point) ->
+                            out.writeUTF(field.name)
+                            out.writeInt(point.value)
+                            out.writeLong(point.at)
+                        }
+                    }
                 }
             }
         }
@@ -102,7 +111,15 @@ data class Workout(
                 if (it.available() == 0) samples else {
                     val names = it.readUTF().split(',')
                     samples.copy(expected = Metric.entries.filterTo(mutableSetOf()) { kind -> kind.name in names },
-                        distanceElapsed = it.readLong().takeIf { ms -> ms >= 0 })
+                        distanceElapsed = it.readLong().takeIf { ms -> ms >= 0 },
+                        fitbit = if (it.available() == 0) emptyMap() else buildMap {
+                            repeat(it.readUnsignedByte()) { _ ->
+                                val name = it.readUTF()
+                                val point = WatchSample(it.readInt(), it.readLong())
+                                require(point.value >= 0)
+                                FitbitField.entries.find { field -> field.name == name }?.let { field -> put(field, point) }
+                            }
+                        })
                 }
             }
         }.getOrNull()
@@ -126,14 +143,27 @@ fun duration(ms: Long): String {
 }
 
 data class Reading(val name: String, val value: String, val unit: String, val lastSample: Long? = null)
-fun Workout.readings(now: Long = at) = buildList {
+fun Workout.readings(now: Long = at): List<Reading> {
+    val fallback = fallbackReadings(now).associateBy { it.name }.toMutableMap()
+    val result = mutableListOf<Reading>()
+    for (field in FitbitField.entries) {
+        val other = fallback.remove(field.title)
+        val actual = fitbit[field]?.let { field.reading(it, now) }
+        val reading = actual?.takeUnless { it.value == "—" } ?: other ?: actual
+        if (reading != null) result.add(reading)
+    }
+    return result + fallback.values
+}
+
+private fun Workout.fallbackReadings(now: Long) = buildList {
     val fresh = now - sampled in -5000L..STALE
     fun watch(kind: Metric) = passive[kind]?.takeIf {
         it.at <= now + 5000 && (kind != Metric.HEART_RATE || now - it.at <= STALE)
     }
     val walking = type == "Running" || type == "Walking"
     val watchDistance = watch(Metric.DISTANCE)?.takeIf { walking && (!fresh || metres == null) }
-    val distance = metres?.takeIf { fresh } ?: watchDistance?.value
+    val nativeDistance = fitbit[FitbitField.DISTANCE]
+    val distance = nativeDistance?.value ?: metres?.takeIf { fresh } ?: watchDistance?.value
     val prefix = if (watchDistance != null) "≈" else ""
     val pulse = bpm?.takeIf { fresh } ?: watch(Metric.HEART_RATE)?.value
     if (pulse != null || Metric.HEART_RATE in expected)
@@ -144,13 +174,20 @@ fun Workout.readings(now: Long = at) = buildList {
     if (fresh && kcal != null) add(Reading("Energy", kcal.toString(), "kcal"))
     else if (energy != null) add(Reading("Energy", "≈" + energy.value, "kcal", energy.at))
     else if (Metric.CALORIES in expected) add(Reading("Energy", "—", "kcal"))
+    val distancePoint = nativeDistance ?: watchDistance
+    val measured = distancePoint?.let { point ->
+        distanceElapsed ?: elapsed?.let { (it - (at - point.at)).coerceAtLeast(0L) }
+    } ?: elapsed
     if (type == "Cycling") {
         val speed = speedKph?.takeIf { fresh }
-        val average = if (elapsed != null && elapsed > 0 && distance != null) distance * 3600.0 / elapsed else null
-        (speed ?: average)?.let { add(Reading(if (speed == null) "Avg speed" else "Speed", "%.1f".format(it), "km/h")) }
-    } else if (walking && distance != null && distance >= 50 && elapsed != null && elapsed > 0) {
-        val measured = watchDistance?.let { distanceElapsed ?: (elapsed - (at - it.at)).coerceAtLeast(0L) } ?: elapsed
-        add(Reading("Avg pace", prefix + duration(measured * 1000 / distance), "/km", watchDistance?.at))
+        if (speed != null) add(Reading("Speed", "%.1f".format(speed), "km/h"))
+        else if (measured != null && measured > 0 && distance != null) {
+            val average = distance * 3600.0 / measured
+            add(Reading("Avg speed", "%.1f".format(average), "km/h", distancePoint?.at))
+        }
+    } else if (walking && distance != null && distance >= 50 && measured != null && measured > 0) {
+        val estimate = if (distancePoint != null) "≈" else ""
+        add(Reading("Avg pace", estimate + duration(measured * 1000 / distance), "/km", distancePoint?.at))
     } else if (walking && Metric.DISTANCE in expected) add(Reading("Avg pace", "—", "/km"))
     if (walking) {
         val steps = watch(Metric.STEPS)
