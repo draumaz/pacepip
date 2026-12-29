@@ -51,6 +51,12 @@ The service checks once on connection, workout start or resume, then coalesces F
 
 Visit other Fitbit metric pages to populate additional readings. The mirror keeps totals for this session in memory through page switches and pauses. If another app covers Fitbit or ambient mode stops delivering updates, live fields expire after 25 seconds and available fallback readings take over. No hidden page is opened automatically.
 
+### Pixel Watch 2 observations
+
+In a Russian-language aerobics workout, the Pixel 9 received heart rate, calories and Active Zone Minutes from the watch. On the main metrics page, about 17–18 accessibility callbacks per second while awake produced one read per second. During a swipe the service grouped up to 65 callbacks into one read. In ambient mode all three metrics remained readable and wall-clock gaps between reads were about 3–13 seconds. Handler delays use uptime, so sleeping can extend these gaps. These are observations from one session with wireless debugging enabled. Battery impact has not been measured.
+
+A second page exposed a recognizable pulse without calories or zone minutes. Visit the main metrics page again to refresh those totals. Distance, speed, pace and steps still need a walking or running session for device validation. The aerobics notification had no actions.
+
 ## Optional passive readings
 
 Open Workout on the watch and scroll down after enabling notification access. **Motion & energy** requests activity recognition for estimated steps, distance and calories. **Heart rate** and the separate **Allow background** step let Wear Health Services deliver heart rate while Fitbit is in front. Grant only the sources you want. Use **App settings** to review or revoke access. Without either source the original Fitbit notification mirror still works.
