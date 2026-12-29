@@ -1,6 +1,8 @@
-# Workout
+# Workout Mirror
 
-Pixel phone companion for workouts recorded with Fitbit on Wear OS. This is an initial device investigation build. The local preview and watch demo use synthetic data. On a Pixel Watch 2, the listener detected an active aerobics session and sent its elapsed time to a promoted notification on a Pixel 9.
+Workout Mirror brings an Apple Fitness–style live workout experience to Pixel phones and Pixel Watches. Start a workout in Fitbit on your watch and a Live Update appears on your phone. Tap it to open a full-screen Material 3 Expressive dashboard with a live timer, heart rate, calories, Active Zone Minutes and other metrics available for your workout. Swipe between the overview and individual readings, with animated page indicators inspired by Pixel Launcher.
+
+On the watch, an optional Wear OS accessibility service reads visible workout metrics directly from Fitbit, even in ambient mode. A notification listener tracks workout state and elapsed time, while passive Health Services readings provide a fallback. To conserve battery, the app groups frequent screen updates and sends readings over the Wear OS Data Layer more often while the dashboard is open. It keeps cumulative totals when you switch pages. No Google OAuth, duplicate workout recording, screenshots, additional sensor sampling or root access are required.
 
 ## Emulator preview
 
