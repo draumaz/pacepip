@@ -13,7 +13,14 @@ android {
         versionCode = 1
         versionName = "0.1"
     }
-    buildTypes { debug { applicationIdSuffix = ".debug" } }
+    buildTypes {
+        debug { applicationIdSuffix = ".debug" }
+        release {
+            isMinifyEnabled = true
+            isShrinkResources = true
+            proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"))
+        }
+    }
     buildFeatures {
         compose = true
         buildConfig = true
