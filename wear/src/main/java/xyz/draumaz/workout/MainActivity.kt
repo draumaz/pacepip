@@ -13,6 +13,8 @@ import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.*
 import androidx.compose.foundation.layout.*
 import androidx.compose.runtime.*
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
@@ -42,11 +44,15 @@ class MainActivity : ComponentActivity() {
         Mirror.listener?.refreshPermissions()
     }
 
+    private fun refreshNotificationAccess() {
+        granted = getSystemService(NotificationManager::class.java)
+            .isNotificationListenerAccessGranted(ComponentName(this, FitbitListener::class.java))
+    }
+
     override fun onResume() {
         super.onResume()
         refreshHealth()
-        granted = getSystemService(NotificationManager::class.java)
-            .isNotificationListenerAccessGranted(ComponentName(this, FitbitListener::class.java))
+        refreshNotificationAccess()
         Wearable.getNodeClient(this).connectedNodes.addOnSuccessListener { connected = it.isNotEmpty() }
     }
 
@@ -56,6 +62,7 @@ class MainActivity : ComponentActivity() {
             MaterialTheme {
                 val workout by Mirror.current.collectAsState()
                 val status by Mirror.status.collectAsState()
+                LaunchedEffect(status) { refreshNotificationAccess() }
                 var now by remember { mutableLongStateOf(System.currentTimeMillis()) }
                 LaunchedEffect(workout?.id) {
                     lifecycle.repeatOnLifecycle(Lifecycle.State.STARTED) {
@@ -74,10 +81,7 @@ class MainActivity : ComponentActivity() {
                     Text(status, textAlign = TextAlign.Center)
                     Text(if (connected) "Phone paired" else "No phone nearby", color = Color.LightGray, fontSize = 12.sp)
                     if (!granted) {
-                        Button(onClick = {
-                            runCatching { startActivity(Intent(Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS)) }
-                                .onFailure { Mirror.status.value = "Enable access with ADB" }
-                        }) { Text("Set up") }
+                        NotificationSetup()
                     } else if (BuildConfig.DEBUG && workout?.demo != false) {
                         Button(onClick = { Mirror.toggleDemo() }) {
                             Text(if (workout == null) "Start demo" else "End demo")
@@ -111,6 +115,50 @@ class MainActivity : ComponentActivity() {
                         }) { Text("App settings") }
                     }
                 }
+            }
+        }
+    }
+
+    @Composable
+    private fun NotificationSetup() {
+        val settings = remember { Intent(Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS) }
+        var hasSettings by remember { mutableStateOf(settings.resolveActivity(packageManager) != null) }
+        var showCommand by rememberSaveable { mutableStateOf(false) }
+        if (hasSettings) {
+            Button(onClick = {
+                runCatching { startActivity(settings) }.onFailure {
+                    hasSettings = false
+                    showCommand = true
+                }
+            }) { Text("Set up") }
+        }
+        Button(onClick = { showCommand = true }) { Text("ADB command") }
+        if (!hasSettings) {
+            Text("Use a computer to allow notification access.", fontSize = 12.sp, textAlign = TextAlign.Center)
+        }
+        Dialog(visible = showCommand, onDismissRequest = { showCommand = false }) {
+            val command = remember {
+                val listener = ComponentName(this@MainActivity, FitbitListener::class.java)
+                "adb shell cmd notification allow_listener " + listener.flattenToShortString()
+            }
+            Column(
+                Modifier.fillMaxSize().background(Color.Black).verticalScroll(rememberScrollState())
+                    .padding(horizontal = 20.dp, vertical = 36.dp),
+                horizontalAlignment = Alignment.CenterHorizontally,
+                verticalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
+                Text("ADB setup", color = MaterialTheme.colorScheme.primary, textAlign = TextAlign.Center)
+                Text("Connect only this watch to ADB. On your computer, run this as one line.",
+                    fontSize = 12.sp, textAlign = TextAlign.Center)
+                Text(command, Modifier.fillMaxWidth()
+                    .background(MaterialTheme.colorScheme.surfaceContainer, MaterialTheme.shapes.medium)
+                    .padding(8.dp), fontFamily = FontFamily.Monospace, fontSize = 12.sp, lineHeight = 16.sp)
+                Text("This lets Workout read watch notifications to detect Fitbit workouts.",
+                    fontSize = 12.sp, textAlign = TextAlign.Center)
+                Button(onClick = {
+                    refreshNotificationAccess()
+                    showCommand = false
+                }) { Text("Done") }
             }
         }
     }

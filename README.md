@@ -28,8 +28,8 @@ adb -s "$WATCH" install -r wear/build/outputs/apk/debug/wear-debug.apk
 Set PHONE and WATCH to the serials of the intended Pixel devices first. Both apps must share an application ID and signing key. Debug builds use xyz.draumaz.workout.debug.
 
 1. On the phone, open Workout and enable notifications and Live Updates. Preview workout is a self-contained demo that never sends watch commands.
-2. Open Workout on the watch. Notification access is broad. Only enable it if you're comfortable with the app receiving system notification events. The listener filters by package before reading content. On Wear builds without a settings screen, use the targeted command below.
-3. Start demo on the watch. Verify the phone timer, notification tap, pause, resume and end confirmation. End the demo before starting a Fitbit workout.
+2. Open Workout on the watch. Notification access is broad. Only enable it if you're comfortable with the app receiving system notification events. The listener filters by package before reading content. Tap **Set up** if available. If your watch lacks a notification access settings screen, tap **ADB command**. With only the watch connected to ADB, enter the displayed command on your computer as one line. If multiple devices are connected, insert `-s "$WATCH"` after `adb`. The watch displays the command for the installed build. The examples below use the debug build.
+3. In debug builds, tap **Start demo** on the watch. Verify the phone timer, notification tap, pause, resume and end confirmation. End the demo before starting a Fitbit workout.
 
 ```sh
 adb -s "$WATCH" shell cmd notification allow_listener xyz.draumaz.workout.debug/xyz.draumaz.workout.FitbitListener
