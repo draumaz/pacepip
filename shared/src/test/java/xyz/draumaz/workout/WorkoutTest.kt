@@ -8,6 +8,43 @@ class WorkoutTest {
     private val run = Workout.demo(now)
     private val end = Command(run.id, Action.END, now)
 
+    @Test fun finishedResultsFreezeTheLastReadingsAndClock() {
+        val session = run.copy(
+            fitbit = mapOf(FitbitField.ZONE to WatchSample(0, now),
+                FitbitField.ENERGY to WatchSample(61, now), FitbitField.PULSE to WatchSample(124, now)),
+            passive = mapOf(Metric.STEPS to WatchSample(872, now - 1000)))
+        val result = requireNotNull(Workout.decode(session.completed(now + 4500).encode()))
+        assertTrue(result.ended)
+        assertTrue(result.actions.isEmpty())
+        assertFalse(result.allows(end, now + 4500))
+        assertEquals(run.elapsed!! + 4500, result.time(now + EXPIRY))
+        val readings = result.readings(now + EXPIRY).associateBy { it.name }
+        assertEquals("124", readings["Heart rate"]?.value)
+        assertEquals("61", readings["Energy"]?.value)
+        assertEquals("0", readings["Active Zone Minutes"]?.value)
+        assertEquals("≈872", readings["Steps"]?.value)
+        assertTrue(readings.values.all { it.lastSample == null })
+    }
+
+    @Test fun partialEndUsesOnlyMissingSamplesFromTheSameSession() {
+        val previous = run.copy(fitbit = mapOf(FitbitField.ENERGY to WatchSample(8, now),
+            FitbitField.ZONE to WatchSample(3, now)))
+        val end = run.completed(now + 1000).copy(fitbit = mapOf(FitbitField.ENERGY to WatchSample(9, now + 1000)))
+        val final = end.withFinalSamples(previous)
+        assertEquals(9, final.fitbit[FitbitField.ENERGY]?.value)
+        assertEquals(3, final.fitbit[FitbitField.ZONE]?.value)
+        assertEquals(end, end.withFinalSamples(previous.copy(id = "other")))
+    }
+
+    @Test fun pausedFinishDoesNotCountRestOrShowMissingData() {
+        val paused = Workout(type = "Walking", at = now, elapsed = 50000, paused = true,
+            actions = setOf(Action.RESUME, Action.END), expected = Metric.entries.toSet())
+        val result = paused.completed(now + 10000)
+        assertEquals(50000L, result.elapsed)
+        assertFalse(result.paused)
+        assertTrue(result.readings().isEmpty())
+    }
+
     @Test fun roundTrip() {
         assertEquals(run, Workout.decode(run.encode()))
         assertEquals(end, Command.decode(end.encode()))

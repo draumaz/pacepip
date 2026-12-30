@@ -7,7 +7,7 @@ import android.content.Intent
 /** Exercise the system notification path from adb even without a paired watch. */
 class PreviewReceiver : BroadcastReceiver() {
     override fun onReceive(context: Context, intent: Intent) {
-        if (Phone.workout.value != null) return
+        if (Phone.workout.value?.demo == false) return
         val now = System.currentTimeMillis()
         val sample = if (intent.getBooleanExtra("passive", false)) {
             // One synthetic batch. Let the readings expire while the clock keeps moving.
@@ -25,6 +25,13 @@ class PreviewReceiver : BroadcastReceiver() {
         } else if (intent.getBooleanExtra("compact", false)) {
             Workout(type = "Walking", at = now, demo = true)
         } else Workout.demo(now)
-        context.notifyWorkout(sample, preview = true)
+        when {
+            intent.getBooleanExtra("complete", false) -> {
+                val current = Phone.workout.value ?: sample
+                Phone.receive(context, current.completed(now), "debug")
+            }
+            intent.getBooleanExtra("live", false) -> Phone.receive(context, sample, "debug")
+            else -> context.notifyWorkout(sample, preview = true)
+        }
     }
 }

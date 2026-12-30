@@ -156,7 +156,7 @@ class FitbitListener : NotificationListenerService() {
     private fun send(workout: Workout) {
         cancelUpdates()
         sentAt = SystemClock.elapsedRealtime()
-        val state = enrich(workout)
+        val state = if (workout.ended) workout else enrich(workout)
         applicationContext.broadcast(STATE, state.encode())
         if (!workout.ended) Mirror.handler.postDelayed(heartbeat, if (workout.demo) 4_000L else 10_000L)
     }
@@ -191,7 +191,8 @@ class FitbitListener : NotificationListenerService() {
         if (key != sbn.key) return
         key = null
         Mirror.actions = emptyMap()
-        Mirror.current.value?.let { Mirror.publish(it.copy(ended = true, at = System.currentTimeMillis())) }
+        // Capture both metric caches before changed() clears them for the next session.
+        snapshot()?.let { Mirror.publish(it.completed(it.at)) }
         Mirror.status.value = "Listening for Fitbit"
     }
 

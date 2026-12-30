@@ -39,6 +39,21 @@ data class Workout(
     fun stale(now: Long) = now - at > STALE
     fun time(now: Long) = elapsed?.plus(if (paused || ended) 0L else (now - at).coerceIn(0L, STALE))
     fun advance(now: Long) = copy(at = now, elapsed = time(now))
+    fun completed(now: Long) = advance(now).copy(
+        ended = true, paused = false, actions = emptySet(), expected = emptySet()
+    )
+
+    // Some watch versions clear their metric caches before sending the end event.
+    fun withFinalSamples(previous: Workout?): Workout {
+        if (!ended || previous == null || previous.id != id) return this
+        return copy(
+            elapsed = elapsed ?: previous.time(at),
+            fitbit = previous.fitbit + fitbit,
+            passive = previous.passive + passive,
+            distanceElapsed = distanceElapsed ?: previous.distanceElapsed
+        )
+    }
+
     fun allows(command: Command, now: Long) = !ended && !stale(now) && id == command.session &&
         now - command.at in -3000L..8000L && command.action in actions &&
         (command.action == Action.END || paused == (command.action == Action.RESUME))
@@ -144,15 +159,17 @@ fun duration(ms: Long): String {
 
 data class Reading(val name: String, val value: String, val unit: String, val lastSample: Long? = null)
 fun Workout.readings(now: Long = at): List<Reading> {
-    val fallback = fallbackReadings(now).associateBy { it.name }.toMutableMap()
+    val sampleTime = if (ended) at else now
+    val fallback = fallbackReadings(sampleTime).associateBy { it.name }.toMutableMap()
     val result = mutableListOf<Reading>()
     for (field in FitbitField.entries) {
         val other = fallback.remove(field.title)
-        val actual = fitbit[field]?.let { field.reading(it, now) }
+        val actual = fitbit[field]?.let { field.reading(it, sampleTime) }
         val reading = actual?.takeUnless { it.value == "—" } ?: other ?: actual
         if (reading != null) result.add(reading)
     }
-    return result + fallback.values
+    val all = result + fallback.values
+    return if (ended) all.filterNot { it.value == "—" }.map { it.copy(lastSample = null) } else all
 }
 
 private fun Workout.fallbackReadings(now: Long) = buildList {

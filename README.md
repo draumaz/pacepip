@@ -14,6 +14,8 @@ Android 17 shows elapsed time in the status bar. Tap the chip to expand heart ra
 
 Swipe horizontally between the overview and individual readings. When Fitbit shares only elapsed time, the timer fills the main view. Controls appear only when the watch offers them. Use Back or the down arrow to leave the dashboard and keep recording on the watch.
 
+When Fitbit ends the workout, the Live Update becomes a **You completed a workout** notification. Tap it to see total time and the last available readings. If the dashboard is already open, it switches straight to results. Back leaves the notification available. **Done** closes the results and dismisses that workout’s notification. Starting another workout leaves earlier results available through their notifications. The mirror has no workout history. Losing contact with the watch alone does not count as finishing.
+
 ## Build and install
 
 Use JDK 17 and Android SDK 37.2. The phone supports Android 14 and later, with promoted notifications on Android 16 and later. The watch targets Wear OS API 36 and supports API 30 and later.
@@ -41,6 +43,13 @@ For a phone-only notification test, this debug-only receiver accepts a shell bro
 
 ```sh
 adb -s "$PHONE" shell am broadcast -n xyz.draumaz.workout.debug/xyz.draumaz.workout.PreviewReceiver
+```
+
+For a debug-only completion test, use the following two broadcasts within 25 seconds. Open the live dashboard before the second broadcast to check the in-place transition, or leave it closed to test opening results from the notification.
+
+```sh
+adb -s "$PHONE" shell am broadcast -n xyz.draumaz.workout.debug/xyz.draumaz.workout.PreviewReceiver --ez live true
+adb -s "$PHONE" shell am broadcast -n xyz.draumaz.workout.debug/xyz.draumaz.workout.PreviewReceiver --ez complete true
 ```
 
 ## Optional Fitbit screen readings

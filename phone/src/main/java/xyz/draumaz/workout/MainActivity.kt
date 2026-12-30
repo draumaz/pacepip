@@ -71,7 +71,8 @@ class MainActivity : ComponentActivity() {
         enableEdgeToEdge()
         setContent {
             Theme {
-                val current by Phone.workout.collectAsStateWithLifecycle()
+                val state by Phone.workout.collectAsStateWithLifecycle()
+                val current = state?.takeUnless { it.ended }
                 val status by Phone.status.collectAsStateWithLifecycle()
                 Surface(Modifier.fillMaxSize(), color = colors.surface) {
                     Column(Modifier.safeDrawingPadding().verticalScroll(rememberScrollState())
@@ -172,7 +173,7 @@ class Dashboard : ComponentActivity() {
         window.decorView.doOnPreDraw { view ->
             view.post {
                 if (preview && fromNotification) getSystemService(NotificationManager::class.java).cancel(2)
-                if (!preview && Phone.workout.value == null) Phone.query(this)
+                if (!preview && intent.identifier == null && Phone.workout.value == null) Phone.query(this)
             }
         }
     }
@@ -185,14 +186,28 @@ private fun DashboardContent(intent: Intent, finish: () -> Unit) {
     val preview = intent.getBooleanExtra("preview", false)
     val started = remember { intent.getLongExtra("started", System.currentTimeMillis()) }
     val snapshot = remember(intent) {
-        if (fromNotification && (preview || Phone.workout.value == null)) {
+        if (fromNotification) {
             intent.getByteArrayExtra("snapshot")?.let(Workout::decode)
-                ?.takeUnless { it.stale(System.currentTimeMillis()) }
+                ?.takeUnless { !it.ended && it.stale(System.currentTimeMillis()) }
         } else null
     }
     Theme {
         var sample by remember { mutableStateOf(snapshot?.takeIf { it.demo } ?: Workout.demo(started)) }
         val live by Phone.workout.collectAsStateWithLifecycle()
+        // Keep this result fixed even if another session starts while it is open.
+        var result by remember { mutableStateOf(snapshot?.takeIf { it.ended }) }
+        val completed = result ?: live?.takeIf { it.ended && !preview && (snapshot == null || snapshot.id == it.id) }
+        if (completed != null) {
+            LaunchedEffect(completed.id) {
+                result = completed
+                intent.putExtra("snapshot", completed.encode()).putExtra("fromNotification", true)
+            }
+            WorkoutResults(completed, finish) {
+                if (!preview) Phone.dismissResult(context, completed.id)
+                finish()
+            }
+            return@Theme
+        }
         val pending by Phone.pending.collectAsStateWithLifecycle()
         val error by Phone.error.collectAsStateWithLifecycle()
         var fallback by remember { mutableStateOf(snapshot.takeUnless { preview }) }
@@ -232,7 +247,7 @@ private fun DashboardContent(intent: Intent, finish: () -> Unit) {
         }
         fun perform(action: Action) {
             if (preview) {
-                if (action == Action.END) finish() else sample = sample.simulate(System.currentTimeMillis(), action)
+                if (action == Action.END) result = sample.completed(System.currentTimeMillis()) else sample = sample.simulate(System.currentTimeMillis(), action)
             } else if (workout != null) Phone.send(context, workout, action)
         }
         Surface(Modifier.fillMaxSize(), color = colors.surface, contentColor = colors.onSurface) {
@@ -282,9 +297,36 @@ private fun DashboardContent(intent: Intent, finish: () -> Unit) {
         }
         if (confirm && workout != null && !workout.stale(now) && Action.END in workout.actions) AlertDialog(onDismissRequest = { confirm = false },
             title = { Text(if (workout.demo) "End demo?" else "End workout?", fontFamily = flex) },
-            text = { Text(if (preview) "This closes the preview." else "This will request an end on your watch.") },
+            text = { Text(if (preview) "This shows your sample results." else "This will request an end on your watch.") },
             confirmButton = { TextButton(onClick = { confirm = false; perform(Action.END) }) { Text("End", color = colors.error) } },
             dismissButton = { TextButton(onClick = { confirm = false }) { Text("Cancel") } })
+    }
+}
+
+@Composable
+private fun WorkoutResults(workout: Workout, close: () -> Unit, done: () -> Unit) {
+    Surface(Modifier.fillMaxSize(), color = colors.surface, contentColor = colors.onSurface) {
+        Column(Modifier.fillMaxSize().safeDrawingPadding().wrapContentWidth()
+            .widthIn(max = 600.dp).fillMaxWidth().padding(horizontal = 20.dp, vertical = 12.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp)) {
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(14.dp)) {
+                FilledTonalIconButton(onClick = close) {
+                    Icon(Icons.Rounded.KeyboardArrowDown, "Close results")
+                }
+                Column(Modifier.weight(1f)) {
+                    Text(if (workout.demo) "Demo results" else "Workout complete",
+                        color = colors.primary, style = MaterialTheme.typography.labelLarge)
+                    Text(workout.type, style = displayStyle, fontSize = 26.sp, maxLines = 1,
+                        overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis)
+                }
+            }
+            Summary(workout, workout.at, Modifier.weight(1f))
+            Button(onClick = done, modifier = Modifier.fillMaxWidth().heightIn(min = 64.dp)) {
+                Icon(Icons.Rounded.Check, null)
+                Spacer(Modifier.width(8.dp))
+                Text("Done", fontFamily = flex, fontSize = 18.sp)
+            }
+        }
     }
 }
 
@@ -298,6 +340,8 @@ private fun Summary(w: Workout, now: Long, modifier: Modifier) {
     Column(modifier.fillMaxWidth().then(if (compact) Modifier.verticalScroll(rememberScrollState()) else Modifier), verticalArrangement = Arrangement.spacedBy(12.dp),
         horizontalAlignment = Alignment.CenterHorizontally) {
         val message = when {
+            w.ended && readings.isEmpty() && elapsed == null -> "No readings were recorded."
+            w.ended && readings.isEmpty() -> null
             w.stale(now) -> "Connection lost. Showing the last watch update."
             readings.isEmpty() && now - w.sampled > STALE -> "Waiting for fresh readings"
             readings.isEmpty() && elapsed == null -> "Waiting for readings from Fitbit…"
@@ -331,7 +375,7 @@ private fun Summary(w: Workout, now: Long, modifier: Modifier) {
                 shape = RoundedCornerShape(36.dp), color = colors.primaryContainer) {
                 Column(Modifier.verticalScroll(rememberScrollState()).padding(16.dp),
                     verticalArrangement = Arrangement.Center, horizontalAlignment = Alignment.CenterHorizontally) {
-                    Text(if (w.paused) "Paused" else "Elapsed time", fontFamily = flex)
+                    Text(if (w.ended) "Total time" else if (w.paused) "Paused" else "Elapsed time", fontFamily = flex)
                     Text(duration(elapsed), style = displayStyle, maxLines = 1,
                         autoSize = androidx.compose.foundation.text.TextAutoSize.StepBased(16.sp, if (solo) 112.sp else 52.sp))
                 }

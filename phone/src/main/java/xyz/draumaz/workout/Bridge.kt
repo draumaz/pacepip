@@ -11,6 +11,10 @@ import com.google.android.gms.wearable.*
 import kotlinx.coroutines.flow.MutableStateFlow
 import androidx.annotation.DrawableRes
 
+private const val WORKOUT_ID = 1
+private const val RESULT_ID = 3
+private const val SESSION = "xyz.draumaz.workout.session"
+
 object Phone {
     val main = Handler(Looper.getMainLooper())
     val workout = MutableStateFlow<Workout?>(null)
@@ -19,6 +23,7 @@ object Phone {
     val status = MutableStateFlow("Checking connection…")
     private var source: String? = null
     private var latest = 0L
+    private var finishedId: String? = null
     private var expiry: Runnable? = null
 
     fun query(context: Context) {
@@ -27,13 +32,23 @@ object Phone {
             status.value = if (it.isEmpty()) "No watch connected" else "Waiting for the watch app…"
             it.forEach { node -> Wearable.getMessageClient(app).sendMessage(node.id, QUERY, byteArrayOf()) }
         }.addOnFailureListener { status.value = "Watch unreachable" }
-        workout.value?.let { if (!it.stale(System.currentTimeMillis())) app.notifyWorkout(it) }
+        workout.value?.let { if (!it.ended && !it.stale(System.currentTimeMillis())) app.notifyWorkout(it) }
     }
 
-    fun receive(app: Context, next: Workout, node: String) {
+    fun receive(app: Context, incoming: Workout, node: String) {
+        val next = incoming.withFinalSamples(workout.value)
         val now = System.currentTimeMillis()
         if (next.at < latest || now - next.at !in -5000..STALE) return
-        if (next.ended && next.id != workout.value?.id) return
+        if (next.id == finishedId) return
+        val active = workout.value?.takeUnless { it.ended }
+        if (next.ended && active != null && next.id != active.id) return
+        if (next.ended && active == null) {
+            // The watch may finish after Android reclaimed the companion process.
+            val posted = app.getSystemService(NotificationManager::class.java).activeNotifications
+                .find { it.id == WORKOUT_ID }
+            val session = posted?.notification?.extras?.getString(SESSION)
+            if (session != null && session != next.id) return
+        }
         latest = next.at
         status.value = "Connected"
         source = node
@@ -44,18 +59,25 @@ object Phone {
         if (BuildConfig.DEBUG && next.fitbit.isNotEmpty() && workout.value?.fitbit?.keys != next.fitbit.keys) {
             android.util.Log.d("WorkoutAccess", "Received Fitbit fields=" + next.fitbit.keys)
         }
-        workout.value = next.takeUnless { it.ended }
         expiry?.let(main::removeCallbacks)
+        expiry = null
+        workout.value = next
+        app.notifyWorkout(next)
         if (next.ended) {
-            app.getSystemService(NotificationManager::class.java).cancel(1)
+            finishedId = next.id
         } else {
-            app.notifyWorkout(next)
             expiry = Runnable {
-                app.getSystemService(NotificationManager::class.java).cancel(1)
+                app.getSystemService(NotificationManager::class.java).cancel(WORKOUT_ID)
                 status.value = "Watch unreachable"
                 main.postDelayed({ if (workout.value === next) workout.value = null }, EXPIRY - STALE)
             }.also { main.postDelayed(it, STALE - (now - next.at)) }
         }
+    }
+
+    fun dismissResult(context: Context, id: String) {
+        context.getSystemService(NotificationManager::class.java).cancel(id, RESULT_ID)
+        val current = workout.value
+        if (current?.ended == true && current.id == id) workout.value = null
     }
 
     fun viewing(context: Context, id: String) {
@@ -120,7 +142,7 @@ internal fun Context.notifyWorkout(w: Workout, preview: Boolean = false) {
     val time = w.time(now)
     val metrics = w.readings(now).take(2)
     val title = (if (w.demo) "Demo · " else "") + w.type + (if (w.paused) " · Paused" else "")
-    val id = if (preview) 2 else 1
+    val id = if (preview) 2 else WORKOUT_ID
     // A process restart should still open directly onto the same workout. Only live state
     // can authorize controls.
     val target = Intent(this, Dashboard::class.java)
@@ -128,16 +150,30 @@ internal fun Context.notifyWorkout(w: Workout, preview: Boolean = false) {
         .putExtra("fromNotification", true)
         .putExtra("preview", preview)
         .putExtra("started", w.at)
+    if (w.ended) target.identifier = "results-" + w.id
     val flags = PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT
     val tap = PendingIntent.getActivity(this, id, target, flags)
     val builder = Notification.Builder(this, channel)
         .setSmallIcon(workoutIcon(w.type))
+        .addExtras(android.os.Bundle().apply { putString(SESSION, w.id) })
         .setContentTitle(title)
         .setContentText(if (w.paused) time?.let(::duration) else null)
         .setContentIntent(tap)
-        .setOngoing(true).setOnlyAlertOnce(true).setLocalOnly(true)
-        .setTimeoutAfter(STALE).setShowWhen(time != null && !w.paused)
+        .setOnlyAlertOnce(true).setLocalOnly(true)
         .setVisibility(Notification.VISIBILITY_PRIVATE)
+    if (w.ended) {
+        // Android 14 keeps the old timeout alarm when a notification is updated in place.
+        // Give results their own per-session key so neither expiry nor Done can affect another session.
+        builder.setContentTitle("You completed a workout")
+            .setPublicVersion(Notification.Builder(this, channel)
+                .setSmallIcon(R.drawable.ic_timer).setContentTitle("Workout completed").build())
+            .setContentText(listOfNotNull(w.type, time?.let(::duration)).joinToString(" · "))
+            .setWhen(w.at)
+        manager.cancel(id)
+        manager.notify(w.id, RESULT_ID, builder.build())
+        return
+    }
+    builder.setOngoing(true).setTimeoutAfter(STALE).setShowWhen(time != null && !w.paused)
     if (time != null && !w.paused) builder.setWhen(now - time).setUsesChronometer(true)
     if (Build.VERSION.SDK_INT >= 36) {
         if (Build.VERSION.SDK_INT >= 37) builder.setRequestPromotedOngoing(true)
