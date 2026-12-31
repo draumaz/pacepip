@@ -3,6 +3,7 @@ plugins {
     id("org.jetbrains.kotlin.plugin.compose")
 }
 android {
+    testOptions.unitTests.isIncludeAndroidResources = true
     namespace = "xyz.draumaz.workout"
     compileSdk { version = release(37) { minorApiLevel = 2 } }
     defaultConfig {
@@ -10,8 +11,8 @@ android {
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
         minSdk = 30
         targetSdk = 36
-        versionCode = 3
-        versionName = "1.0.0"
+        versionCode = 4
+        versionName = "1.0.1"
     }
     buildTypes {
         debug { applicationIdSuffix = ".debug" }
@@ -27,12 +28,19 @@ android {
     }
 }
 dependencies {
+    testImplementation("junit:junit:4.13.2")
+    testImplementation("org.robolectric:robolectric:4.18")
+    testImplementation("androidx.compose.ui:ui-test-junit4")
+    debugImplementation("androidx.compose.ui:ui-test-manifest")
     androidTestImplementation("androidx.test:runner:1.7.0")
     androidTestImplementation("junit:junit:4.13.2")
     implementation(project(":shared"))
     implementation("androidx.fragment:fragment:1.9.2")
     implementation("androidx.health:health-services-client:1.1.0")
     implementation("androidx.wear:wear-ongoing:1.1.1")
+    implementation("androidx.wear.tiles:tiles:1.6.2")
+    implementation("androidx.wear.protolayout:protolayout:1.4.2")
+    implementation("androidx.wear.watchface:watchface-complications-data-source:1.3.0")
     implementation(platform("androidx.compose:compose-bom:2026.12.00"))
     implementation("androidx.activity:activity-compose:1.13.1")
     implementation("androidx.lifecycle:lifecycle-runtime-compose:2.11.1")

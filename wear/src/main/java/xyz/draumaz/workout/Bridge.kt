@@ -22,7 +22,10 @@ object Mirror {
     var session: WatchSession? = null
         private set
     fun connect(context: Context): WatchSession =
-        session ?: WatchSession(context.applicationContext).also { session = it }
+        session ?: WatchSession(context.applicationContext).also {
+            session = it
+            ResultOutbox.retry(context.applicationContext)
+        }
 
     var actions = emptyMap<Action, PendingIntent>()
     private var lastCommand = 0L
@@ -56,11 +59,16 @@ object Mirror {
 }
 
 class Bridge : WearableListenerService() {
+    override fun onCapabilityChanged(info: CapabilityInfo) {
+        if (info.name == PHONE_CAPABILITY && info.nodes.isNotEmpty()) ResultOutbox.retry(applicationContext)
+    }
+
     override fun onMessageReceived(event: MessageEvent) {
         val app = applicationContext
         Mirror.handler.post {
             when (event.path) {
                 QUERY -> {
+                    ResultOutbox.retry(app)
                     val client = Wearable.getMessageClient(app)
                     client.sendMessage(event.sourceNodeId, STATUS, Mirror.status.value.toByteArray())
                     Mirror.session?.snapshot()?.let { client.sendMessage(event.sourceNodeId, STATE, it.encode()) }
@@ -88,6 +96,7 @@ class WatchSession(private val applicationContext: Context) {
     private var key: String? = null
     private val health by lazy { WatchHealth(applicationContext, ::samplesChanged) }
     private val native = FitbitSamples()
+    private val trace = PulseTrace()
     private val workoutClock = WorkoutClock()
     private var fitbitSource = false
     private var screen = FitbitScreen()
@@ -108,6 +117,7 @@ class WatchSession(private val applicationContext: Context) {
         if (old?.demo == true) return
         val now = System.currentTimeMillis()
         val clock = SystemClock.elapsedRealtime()
+        val zone = PulseZone.from(labels, fields[FitbitField.PULSE])
         if (needsScreen) {
             val change = screen.observe(id, workoutPage, mainPage, labels, fields.keys,
                 interactive, clock, old != null)
@@ -119,25 +129,25 @@ class WatchSession(private val applicationContext: Context) {
             if (visible) lastVisible = clock
             if (change != null && (old == null || change.paused != old.paused || change.elapsed != null)) {
                 val base = old ?: Workout(type = change.type ?: "Workout", at = now)
-                val next = workoutClock.observe(base.copy(at = now, paused = change.paused ?: base.paused,
-                    actions = setOf(Action.STOP_MIRROR)), clock, change.elapsed, null)
+                val next = workoutClock.observeScreen(base.copy(at = now, paused = change.paused ?: base.paused,
+                    actions = setOf(Action.STOP_MIRROR)), clock, change.elapsed)
                 // Seed the first packet with the screen's metrics.
                 native.sync(next)
-                native.update(fields, now)
+                native.update(fields, now, zone)
                 Mirror.publish(next)
                 return
             }
             // After a long absence the regular heartbeat is suspended. A paused
             // screen or unchanged readings won't otherwise trigger a publish.
             if (visible && old != null && !Mirror.handler.hasCallbacks(heartbeat)) {
-                native.update(fields, now)
+                native.update(fields, now, zone)
                 health.sync(old)
                 heartbeat.run()
                 return
             }
         }
         if (workoutPage && (needsScreen || fitbitSource) && old?.paused == false &&
-            native.update(fields, now)) samplesChanged()
+            native.update(fields, now, zone)) samplesChanged()
     }
 
     fun stopMirroring(): Boolean {
@@ -149,11 +159,11 @@ class WatchSession(private val applicationContext: Context) {
 
     private fun finish(manual: Boolean = false) {
         Mirror.actions = emptyMap()
-        snapshot()?.let { Mirror.publish(it.completed(it.at).copy(manualStop = manual)) }
+        snapshot()?.let { Mirror.publish(trace.attach(it.completed(it.at).copy(manualStop = manual))) }
         updateStatus()
     }
 
-    private fun enrich(workout: Workout) = native.attach(health.attach(workout))
+    private fun enrich(workout: Workout) = native.attach(health.attach(workout)).also(trace::record)
 
     private var viewer: String? = null
     private var viewingUntil = 0L
@@ -240,6 +250,11 @@ class WatchSession(private val applicationContext: Context) {
         cancelUpdates()
         sentAt = SystemClock.elapsedRealtime()
         val state = if (workout.ended) workout else enrich(workout)
+        if (state.ended) {
+            ResultOutbox.submit(applicationContext, state)
+            trace.clear()
+        }
+        // Immediate delivery also supports a phone that has not upgraded yet.
         applicationContext.broadcast(STATE, state.encode())
         if (!workout.ended) Mirror.handler.postDelayed(heartbeat, if (workout.demo) 4_000L else HEARTBEAT_MS)
     }
@@ -272,6 +287,7 @@ class WatchSession(private val applicationContext: Context) {
             viewingUntil = 0
             health.sync(null)
             native.sync(null)
+            trace.clear()
             Mirror.current.value = null
         }
         updateStatus()
@@ -328,7 +344,7 @@ class WatchSession(private val applicationContext: Context) {
         val fallback = (now - n.`when`).takeIf { timer && !paused && it in 0..86_400_000L }
             ?: reportedDuration("$text $statusText")
         val timed = workoutClock.observe(
-            base.copy(at = now, type = kind ?: base.type, paused = paused, actions = buttons.keys),
+            base.copy(at = now, type = kind?.takeUnless { it == "Workout" } ?: base.type, paused = paused, actions = buttons.keys),
             clock, activeTime, fallback
         )
         val next = parseMetrics(timed, "$text $statusText", now)

@@ -1,10 +1,5 @@
 package xyz.draumaz.workout
 
-import android.content.ContentValues
-import android.content.Context
-import android.database.sqlite.SQLiteDatabase
-import android.database.sqlite.SQLiteOpenHelper
-import android.widget.Toast
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.*
 import androidx.compose.animation.core.tween
@@ -33,68 +28,12 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import kotlinx.coroutines.*
-import kotlinx.coroutines.flow.MutableStateFlow
-import kotlinx.coroutines.flow.flowOn
-import kotlinx.coroutines.flow.map
 import java.time.Instant
 import java.time.ZoneId
 import java.time.YearMonth
 import java.time.format.DateTimeFormatter
 import java.time.format.FormatStyle
 
-// One immutable final packet per session. Live samples never go to disk.
-internal class History private constructor(private val app: android.app.Application) :
-    SQLiteOpenHelper(app, "workouts.db", null, 1) {
-    companion object {
-        private var instance: History? = null
-        @Synchronized fun get(context: Context): History =
-            instance ?: History(context.applicationContext as android.app.Application).also { instance = it }
-    }
-
-    override fun onCreate(db: SQLiteDatabase) {
-        db.execSQL("CREATE TABLE workouts(id TEXT PRIMARY KEY, finished INTEGER NOT NULL, packet BLOB NOT NULL)")
-    }
-    override fun onUpgrade(db: SQLiteDatabase, oldVersion: Int, newVersion: Int) = Unit
-
-    private val io = Dispatchers.IO.limitedParallelism(1)
-    private val scope = CoroutineScope(SupervisorJob() + io)
-    private val revision = MutableStateFlow(0L)
-    private fun failure() {
-        Phone.main.post { Toast.makeText(app, "Couldn’t update workout history", Toast.LENGTH_LONG).show() }
-    }
-    private fun change(write: SQLiteDatabase.() -> Unit) {
-        scope.launch {
-            try {
-                writableDatabase.write()
-                revision.value++
-            } catch (_: android.database.SQLException) { failure() }
-        }
-    }
-    fun save(workout: Workout) {
-        if (!workout.ended || workout.demo) return
-        change {
-            insertWithOnConflict("workouts", null, ContentValues().apply {
-                put("id", workout.id)
-                put("finished", workout.at)
-                put("packet", workout.encode())
-            }, SQLiteDatabase.CONFLICT_IGNORE)
-        }
-    }
-    fun remove(id: String) = change { delete("workouts", "id=?", arrayOf(id)) }
-
-    val results = revision.map {
-        try {
-            readableDatabase.rawQuery("SELECT packet FROM workouts ORDER BY finished DESC", null).use { cursor ->
-                buildList {
-                    while (cursor.moveToNext()) Workout.decode(cursor.getBlob(0))?.let(::add)
-                }
-            }
-        } catch (_: android.database.SQLException) {
-            failure()
-            emptyList()
-        }
-    }.flowOn(io)
-}
 
 @Composable
 internal fun WorkoutHistory(back: () -> Unit) {

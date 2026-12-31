@@ -35,7 +35,9 @@ data class Workout(
     val expected: Set<Metric> = emptySet(),
     val distanceElapsed: Long? = null,
     val fitbit: Map<FitbitField, WatchSample> = emptyMap(),
-    val manualStop: Boolean = false
+    val manualStop: Boolean = false,
+    val pulseZone: PulseZone? = null,
+    val trace: List<PulsePoint> = emptyList()
 ) {
     fun remainingFreshness(now: Long) = STALE - (now - at).coerceIn(0L, STALE)
     fun stale(now: Long) = remainingFreshness(now) == 0L
@@ -84,26 +86,36 @@ data class Workout(
             out.writeBoolean(demo)
             out.writeBoolean(ended)
             out.writeLong(sampled)
-            // Optional suffix. Older readers stop at sampled.
-            if (passive.isNotEmpty() || expected.isNotEmpty() || distanceElapsed != null || fitbit.isNotEmpty() || manualStop) {
-                out.writeByte(passive.size)
-                passive.forEach { (kind, sample) ->
-                    out.writeUTF(kind.name)
-                    out.writeInt(sample.value)
-                    out.writeLong(sample.at)
-                }
-                if (expected.isNotEmpty() || distanceElapsed != null || fitbit.isNotEmpty() || manualStop) {
-                    out.writeUTF(expected.joinToString(",") { it.name })
-                    out.writeLong(distanceElapsed ?: -1L)
-                    if (fitbit.isNotEmpty() || manualStop) {
-                        out.writeByte(fitbit.size)
-                        fitbit.forEach { (field, point) ->
-                            out.writeUTF(field.name)
-                            out.writeInt(point.value)
-                            out.writeLong(point.at)
-                        }
-                        if (manualStop) out.writeBoolean(true)
-                    }
+            // The 1.0.0 reader stops after manualStop. Keep every older prefix readable.
+            val graph = pulseZone != null || trace.isNotEmpty()
+            val hasFields = fitbit.isNotEmpty() || manualStop || graph
+            val hasExpectations = expected.isNotEmpty() || distanceElapsed != null || hasFields
+            if (passive.isEmpty() && !hasExpectations) return@use
+            out.writeByte(passive.size)
+            passive.forEach { (kind, sample) ->
+                out.writeUTF(kind.name)
+                out.writeInt(sample.value)
+                out.writeLong(sample.at)
+            }
+            if (!hasExpectations) return@use
+            out.writeUTF(expected.joinToString(",") { it.name })
+            out.writeLong(distanceElapsed ?: -1L)
+            if (!hasFields) return@use
+            out.writeByte(fitbit.size)
+            fitbit.forEach { (field, point) ->
+                out.writeUTF(field.name)
+                out.writeInt(point.value)
+                out.writeLong(point.at)
+            }
+            if (!manualStop && !graph) return@use
+            out.writeBoolean(manualStop)
+            if (graph) {
+                require(trace.size <= PulseTrace.LIMIT)
+                out.writeUTF(pulseZone?.name.orEmpty())
+                out.writeShort(trace.size)
+                trace.forEach { point ->
+                    out.writeInt(point.second)
+                    out.writeByte(point.bpm)
                 }
             }
         }
@@ -137,7 +149,18 @@ data class Workout(
                                 require(point.value >= 0)
                                 FitbitField.entries.find { field -> field.name == name }?.let { field -> put(field, point) }
                             }
-                        }, manualStop = it.available() > 0 && it.readBoolean())
+                        }, manualStop = it.available() > 0 && it.readBoolean(),
+                        pulseZone = if (it.available() == 0) null else {
+                            val name = it.readUTF()
+                            PulseZone.entries.find { zone -> zone.name == name }
+                        },
+                        trace = if (it.available() == 0) emptyList() else {
+                            val count = it.readUnsignedShort()
+                            require(count <= PulseTrace.LIMIT)
+                            List(count) { _ -> PulsePoint(it.readInt(), it.readUnsignedByte()) }.also { points ->
+                                require(points.zipWithNext().all { (a, b) -> a.second < b.second })
+                            }
+                        })
                 }
             }
         }.getOrNull()
@@ -161,13 +184,13 @@ fun duration(ms: Long): String {
 }
 
 data class Reading(val name: String, val value: String, val unit: String, val lastSample: Long? = null)
-fun Workout.readings(now: Long = at): List<Reading> {
+fun Workout.readings(now: Long = at, units: DisplayUnits = DisplayUnits()): List<Reading> {
     val sampleTime = if (ended) at else now
-    val fallback = fallbackReadings(sampleTime).associateBy { it.name }.toMutableMap()
+    val fallback = fallbackReadings(sampleTime, units).associateBy { it.name }.toMutableMap()
     val result = mutableListOf<Reading>()
     for (field in FitbitField.entries) {
         val other = fallback.remove(field.title)
-        val actual = fitbit[field]?.let { field.reading(it, sampleTime) }
+        val actual = fitbit[field]?.let { field.reading(it, sampleTime, units) }
         val reading = actual?.takeUnless { it.value == "—" } ?: other ?: actual
         if (reading != null) result.add(reading)
     }
@@ -175,7 +198,7 @@ fun Workout.readings(now: Long = at): List<Reading> {
     return if (ended) all.filterNot { it.value == "—" }.map { it.copy(lastSample = null) } else all
 }
 
-private fun Workout.fallbackReadings(now: Long) = buildList {
+private fun Workout.fallbackReadings(now: Long, units: DisplayUnits) = buildList {
     val fresh = now - sampled in -5000L..STALE
     fun watch(kind: Metric) = passive[kind]?.takeIf {
         it.at <= now + 5000 && (kind != Metric.HEART_RATE || now - it.at <= STALE)
@@ -188,8 +211,8 @@ private fun Workout.fallbackReadings(now: Long) = buildList {
     val pulse = bpm?.takeIf { fresh } ?: watch(Metric.HEART_RATE)?.value
     if (pulse != null || Metric.HEART_RATE in expected)
         add(Reading("Heart rate", pulse?.toString() ?: "—", "bpm"))
-    if (distance != null) add(Reading("Distance", prefix + "%.2f".format(distance / 1000.0), "km", watchDistance?.at))
-    else if (walking && Metric.DISTANCE in expected) add(Reading("Distance", "—", "km"))
+    if (distance != null) add(Reading("Distance", prefix + units.distance(distance.toLong()), units.label("km"), watchDistance?.at))
+    else if (walking && Metric.DISTANCE in expected) add(Reading("Distance", "—", units.label("km")))
     val energy = watch(Metric.CALORIES)
     if (fresh && kcal != null) add(Reading("Energy", kcal.toString(), "kcal"))
     else if (energy != null) add(Reading("Energy", "≈" + energy.value, "kcal", energy.at))
@@ -200,15 +223,15 @@ private fun Workout.fallbackReadings(now: Long) = buildList {
     } ?: elapsed
     if (type == "Cycling") {
         val speed = speedKph?.takeIf { fresh }
-        if (speed != null) add(Reading("Speed", "%.1f".format(speed), "km/h"))
+        if (speed != null) add(Reading("Speed", units.speed(speed), units.label("km/h")))
         else if (measured != null && measured > 0 && distance != null) {
             val average = distance * 3600.0 / measured
-            add(Reading("Avg speed", "%.1f".format(average), "km/h", distancePoint?.at))
+            add(Reading("Avg speed", units.speed(average), units.label("km/h"), distancePoint?.at))
         }
     } else if (walking && distance != null && distance >= 50 && measured != null && measured > 0) {
         val estimate = if (distancePoint != null) "≈" else ""
-        add(Reading("Avg pace", estimate + duration(measured * 1000 / distance), "/km", distancePoint?.at))
-    } else if (walking && Metric.DISTANCE in expected) add(Reading("Avg pace", "—", "/km"))
+        add(Reading("Avg pace", estimate + units.pace(measured * 1000 / distance), units.label("/km"), distancePoint?.at))
+    } else if (walking && Metric.DISTANCE in expected) add(Reading("Avg pace", "—", units.label("/km")))
     if (walking) {
         val steps = watch(Metric.STEPS)
         if (steps != null) add(Reading("Steps", "≈" + steps.value, "steps", steps.at))
@@ -241,21 +264,23 @@ fun reportedDuration(text: String): Long? {
 
 // Accessibility descriptions can merge several exercise names into one label.
 private val notificationNames = listOf(
-    "Running" to Regex("""\b(run|running|treadmill|бег|пробежка|беговая дорожка)\b""", RegexOption.IGNORE_CASE),
+    "Running" to Regex("""\b(run|running|jogging|treadmill|бег|пробежка|беговая дорожка)\b""", RegexOption.IGNORE_CASE),
     "Walking" to Regex("""\b(walk|walking|hike|hiking|ходьба|прогулка|поход)\b""", RegexOption.IGNORE_CASE),
-    "Cycling" to Regex("""\b(bike|cycling|biking|велосипед|велотренажер|велотренажёр|велоспорт)\b""", RegexOption.IGNORE_CASE),
-    "Strength" to Regex("""\b(weights|strength|weightlifting|силовая|силовые|тяжелая атлетика)\b""", RegexOption.IGNORE_CASE),
+    "Cycling" to Regex("""\b(bike|cycling|biking|spinning|велосипед|велопрогулка|езда на велосипеде|велотренажер|велотренажёр|велоспорт)\b""", RegexOption.IGNORE_CASE),
+    "Strength" to Regex("""\b(weights|strength|weightlifting|weight training|силовая|силовые|тренировка с отягощениями|тяж[её]лая атлетика)\b""", RegexOption.IGNORE_CASE),
     "Aerobics" to Regex("""\b(aerobics|аэробика)\b""", RegexOption.IGNORE_CASE)
 )
 
 internal val exerciseNames = notificationNames + listOf(
-    "Swimming" to Regex("""\b(swimming|плавание)\b""", RegexOption.IGNORE_CASE),
+    "Swimming" to Regex("""\b(swimming|swim|плавание)\b""", RegexOption.IGNORE_CASE),
     "Yoga" to Regex("""\b(yoga|йога)\b""", RegexOption.IGNORE_CASE)
 )
 
 // Fitbit localizes titles, but the platform category is independent of the watch language.
 fun fitbitWorkoutKind(text: String, category: String?, channel: String?, title: String? = null): String? {
-    notificationNames.firstOrNull { it.second.containsMatchIn(text) }?.let { return it.first }
+    val matches = exerciseNames.filter { it.second.containsMatchIn(text) }
+    if (matches.size > 1) return "Workout"
+    matches.singleOrNull()?.let { return it.first }
     return when {
         category == "workout" || channel == "com.fitbit.services.WhsService" ->
             title?.trim()?.takeIf { it.length in 1..48 && '\n' !in it } ?: "Workout"

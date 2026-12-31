@@ -158,4 +158,16 @@ class FitbitScreenTest {
         assertNull(screen.observe(2, false, true, listOf("Вернуться к тренировке"),
             emptySet(), true, 1000, true))
     }
+
+    @Test fun localisedTileLaunchesConfirmTypesWithoutInferringFromLists() {
+        val names = mapOf("Прогулка" to "Walking", "Бег" to "Running", "Езда на велосипеде" to "Cycling",
+            "Силовая тренировка" to "Strength", "Плавание" to "Swimming", "Йога" to "Yoga",
+            "Weight training" to "Strength", "Spinning" to "Cycling", "Treadmill" to "Running")
+        names.entries.forEachIndexed { index, (label, expected) ->
+            preview("Начать", label)
+            assertEquals(expected, confirm(id = 120 + index).type)
+        }
+        preview("Начать", "Ходьба и Бег")
+        assertNull(confirm().type)
+    }
 }

@@ -3,6 +3,8 @@ package xyz.draumaz.workout
 import android.app.*
 import android.content.Context
 import android.content.Intent
+import android.net.Uri
+import androidx.core.net.toUri
 import androidx.core.graphics.createBitmap
 import androidx.core.graphics.withScale
 import android.graphics.Canvas
@@ -32,11 +34,13 @@ object Phone {
     val status = MutableStateFlow(CHECKING)
     private var source: String? = null
     private var latest = 0L
-    private var finishedId: String? = null
+    private val finishedIds = linkedSetOf<String>()
+    private val trace = PulseTrace()
     private var expiry: Runnable? = null
 
     fun query(context: Context) {
         val app = context.applicationContext
+        reconcile(app)
         Wearable.getNodeClient(app).connectedNodes.addOnSuccessListener {
             status.value = if (it.isEmpty()) "No watch connected" else WAITING
             it.forEach { node -> Wearable.getMessageClient(app).sendMessage(node.id, QUERY, byteArrayOf()) }
@@ -44,21 +48,56 @@ object Phone {
         workout.value?.let { if (!it.ended && !it.stale(System.currentTimeMillis())) app.notifyWorkout(it) }
     }
 
-    fun receive(app: Context, incoming: Workout, node: String) {
-        val next = incoming.withFinalSamples(workout.value)
-        val now = System.currentTimeMillis()
-        if (next.at < latest || now - next.at !in -5000L until STALE) return
-        if (next.id == finishedId) return
-        val active = workout.value?.takeUnless { it.ended }
-        if (next.ended && active != null && next.id != active.id) return
-        if (next.ended && active == null) {
-            // The watch may finish after Android reclaimed the companion process.
-            val posted = app.getSystemService(NotificationManager::class.java).activeNotifications
-                .find { it.id == WORKOUT_ID }
-            val session = posted?.notification?.extras?.getString(SESSION)
-            if (session != null && session != next.id) return
+    private fun reconcile(app: Context) {
+        Wearable.getDataClient(app).getDataItems("wear://*$RESULTS".toUri(), DataClient.FILTER_PREFIX)
+            .addOnSuccessListener { items ->
+                try {
+                    items.forEach { receiveItem(app, it.uri, it.data) }
+                } finally {
+                    items.release()
+                }
+            }
+    }
+
+    fun receiveItem(app: Context, uri: Uri, bytes: ByteArray?) {
+        val result = resultPacket(uri.path, bytes) ?: return
+        receive(app, result, uri.host ?: return) {
+            // Delete only this originating node's item, and only after SQLite commits.
+            Wearable.getDataClient(app).deleteDataItems(uri)
         }
-        latest = next.at
+    }
+
+    fun receive(app: Context, incoming: Workout, node: String, acknowledge: () -> Unit = {}) {
+        val now = System.currentTimeMillis()
+        if (!incoming.ended) {
+            if (incoming.id in finishedIds || incoming.at < latest || now - incoming.at !in -5000L until STALE) return
+            trace.record(incoming)
+            display(app, trace.attach(incoming), node)
+            return
+        }
+        val next = trace.attach(incoming.withFinalSamples(workout.value))
+        if (finishedIds.add(next.id) && finishedIds.size > 64) finishedIds.remove(finishedIds.first())
+        fun present() {
+            val active = workout.value?.takeUnless { it.ended }
+            val postedId = if (active != null) null else {
+                // The watch may finish after Android reclaimed the companion process.
+                app.getSystemService(NotificationManager::class.java).activeNotifications
+                    .find { it.id == WORKOUT_ID }?.notification?.extras?.getString(SESSION)
+            }
+            if (shouldPresentResult(next, System.currentTimeMillis(), latest, active?.id, postedId)) {
+                trace.clear()
+                display(app, next, node)
+            }
+        }
+        if (next.demo) present() else History.get(app).save(next) { inserted ->
+            acknowledge()
+            if (inserted) present()
+        }
+    }
+
+    private fun display(app: Context, next: Workout, node: String) {
+        val now = System.currentTimeMillis()
+        latest = maxOf(latest, next.at)
         status.value = "Connected"
         source = node
         if (next.id != workout.value?.id || next.ended) {
@@ -71,11 +110,8 @@ object Phone {
         expiry?.let(main::removeCallbacks)
         expiry = null
         workout.value = next
-        if (next.ended && !next.demo) History.get(app).save(next)
         app.notifyWorkout(next)
-        if (next.ended) {
-            finishedId = next.id
-        } else {
+        if (!next.ended) {
             expiry = Runnable {
                 app.getSystemService(NotificationManager::class.java).cancel(WORKOUT_ID)
                 status.value = "Watch unreachable"
@@ -116,6 +152,24 @@ object Phone {
 }
 
 class Bridge : WearableListenerService() {
+    override fun onCapabilityChanged(info: CapabilityInfo) {
+        if (info.name == WATCH_CAPABILITY) {
+            val app = applicationContext
+            Phone.main.post { Phone.query(app) }
+        }
+    }
+
+    override fun onDataChanged(events: DataEventBuffer) {
+        val app = applicationContext
+        events.forEach { event ->
+            if (event.type == DataEvent.TYPE_CHANGED) {
+                val uri = event.dataItem.uri
+                val bytes = event.dataItem.data
+                Phone.main.post { Phone.receiveItem(app, uri, bytes) }
+            }
+        }
+    }
+
     override fun onMessageReceived(event: MessageEvent) {
         val app = applicationContext
         Phone.main.post {

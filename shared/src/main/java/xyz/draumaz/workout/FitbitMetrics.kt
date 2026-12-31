@@ -12,16 +12,17 @@ enum class FitbitField(val title: String, val unit: String, val live: Boolean = 
     STEPS("Steps", "steps"), CADENCE("Cadence", "spm", true), CLIMB("Elevation gain", "m"), FLOORS("Floors", "floors"),
     LAPS("Laps", "laps"), AVG_PULSE("Avg heart rate", "bpm");
 
-    fun reading(point: WatchSample, now: Long): Reading {
+    fun reading(point: WatchSample, now: Long, units: DisplayUnits = DisplayUnits()): Reading {
         val stale = live && now - point.at !in -5000L..STALE
         val value = when {
             stale -> "—"
-            this == DISTANCE -> "%.2f".format(point.value / 1000.0)
-            this == SPEED || this == AVG_SPEED -> "%.1f".format(point.value / 10.0)
-            this == PACE || this == AVG_PACE -> duration(point.value * 1000L)
+            this == DISTANCE -> units.distance(point.value.toLong())
+            this == SPEED || this == AVG_SPEED -> units.speed(point.value / 10.0)
+            this == PACE || this == AVG_PACE -> units.pace(point.value * 1000L)
+            this == CLIMB -> units.elevation(point.value)
             else -> point.value.toString()
         }
-        return Reading(title, value, unit, point.at.takeUnless { live })
+        return Reading(title, value, units.label(unit), point.at.takeUnless { live })
     }
 }
 
@@ -118,23 +119,34 @@ class FitbitSamples {
     private var session: String? = null
     private var paused = false
     private var distanceTime: Long? = null
+    private var pulseZone: PulseZone? = null
 
     fun sync(workout: Workout?) {
         val id = workout?.takeUnless { it.demo || it.ended }?.id
         if (id != session) {
             samples.clear()
             distanceTime = null
+            pulseZone = null
         }
-        if (paused != workout?.paused) samples.keys.removeAll { it.live }
+        if (paused != workout?.paused) {
+            samples.keys.removeAll { it.live }
+            pulseZone = null
+        }
         session = id
         paused = workout?.paused == true
     }
 
-    fun update(values: Map<FitbitField, Int>, now: Long): Boolean {
+    fun update(values: Map<FitbitField, Int>, now: Long, zone: PulseZone? = null): Boolean {
         if (session == null || paused) return false
         var changed = false
         for ((field, value) in values) {
             val old = samples[field]
+            if (field == PULSE && pulseZone != zone) {
+                pulseZone = zone
+                changed = true
+                samples[field] = WatchSample(value, now)
+                continue
+            }
             if (old?.value == value && now - old.at < 10000) continue
             if (field == DISTANCE) distanceTime = null
             samples[field] = WatchSample(value, now)
@@ -149,6 +161,6 @@ class FitbitSamples {
         if (distance != null && distanceTime == null) {
             distanceTime = workout.elapsed?.let { (it - (workout.at - distance.at)).coerceAtLeast(0) }
         }
-        return workout.copy(fitbit = samples.toMap(), distanceElapsed = distanceTime ?: workout.distanceElapsed)
+        return workout.copy(fitbit = samples.toMap(), pulseZone = pulseZone, distanceElapsed = distanceTime ?: workout.distanceElapsed)
     }
 }

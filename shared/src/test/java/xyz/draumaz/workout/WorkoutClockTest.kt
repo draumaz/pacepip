@@ -58,4 +58,21 @@ class WorkoutClockTest {
         assertEquals(850_000L, clock.observe(estimate, boot + 3000, 850_000, null).elapsed)
         assertEquals(3000L, clock.observe(walk.copy(id = "new"), boot + 4000, 3000, null).elapsed)
     }
+
+    @Test fun missedPauseNeedsTwoConsistentConfirmedScreenDurations() {
+        val start = clock.observeScreen(walk, boot, 100000)
+        val first = clock.observeScreen(start, boot + 120000, 160000)
+        assertEquals(220000L, first.elapsed)
+        val resumed = clock.observeScreen(first, boot + 121000, 161000)
+        assertEquals(161000L, resumed.elapsed)
+        assertEquals(171000L, clock.snapshot(resumed, wall, boot + 131000).elapsed)
+    }
+
+    @Test fun strayDurationAfterSleepCannotShortenTimer() {
+        val start = clock.observeScreen(walk, boot, 100000)
+        assertEquals(220000L, clock.observeScreen(start, boot + 120000, 12000).elapsed)
+        assertEquals(221000L, clock.observeScreen(start, boot + 121000, 220000).elapsed)
+        assertEquals(222000L, clock.observeScreen(start, boot + 122000, 14000).elapsed)
+        assertEquals(240000L, clock.observeScreen(start, boot + 140000, 32000).elapsed)
+    }
 }
