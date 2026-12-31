@@ -54,6 +54,17 @@ In a Russian-language aerobics workout, the Pixel 9 received heart rate, calorie
 
 A second page exposed a recognizable pulse without calories or zone minutes. Visit the main metrics page again to refresh those totals. Distance, speed, pace and steps still need a walking or running session for device validation. The aerobics notification had no actions.
 
+### Can accessibility replace notification access?
+
+We tested a separate Fitbit-only accessibility service during two Aerobics sessions on a Pixel Watch 2. It had no notification listener or sensor permissions. The following observations inform a possible setup without ADB. The shipping app still uses notification access.
+
+- Fitbit showed `NoSwipeActivity` before the workout too. Confirm a start with workout metrics and an advancing duration. The same screen includes a wall clock. Neither session exposed a reliable workout name on the active screen.
+- The pause control changed from `приостановить` to `возобновить`. Ambient mode also exposed `приостановлено`. While running, the displayed duration froze for over two minutes in ambient mode as metrics kept updating. Advance elapsed time locally with a monotonic clock and resync from the interactive display.
+- A 25-second visit to the watch face produced no Fitbit events. Returning restored the same workout window with the correct duration. Silence alone cannot distinguish a background workout from one that ended.
+- Both finishes returned to Fitbit’s `MainActivity` with a summary and exercise menu. Test this combination across workout types before trusting it as an end signal. The service received no `TYPE_NOTIFICATION_STATE_CHANGED` events for workout start or finish.
+
+A future accessibility-only mode could offer a manual **Stop mirroring** action for uncertain endings. Keep notification access available for background tracking and workout identification.
+
 ## Optional passive readings
 
 Open Pacepip on the watch and scroll down after enabling notification access. **Motion & energy** requests activity recognition for estimated steps, distance and calories. **Heart rate** and the separate **Allow background** step let Wear Health Services deliver heart rate while Fitbit is in front. Grant only the sources you want. Use **App settings** to review or revoke access. Without either source the original Fitbit notification mirror still works.
