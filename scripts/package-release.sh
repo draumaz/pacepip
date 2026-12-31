@@ -3,8 +3,9 @@
 set -euo pipefail
 cd "$(dirname "$0")/.."
 tools="${ANDROID_HOME:?Set ANDROID_HOME}/build-tools/37.0.0"
-mkdir -p dist
-stage=$(mktemp -d dist/.verify-XXXXXXXX)
+output=${1:-dist}
+mkdir -p "$output"
+stage=$(mktemp -d "$output/.verify-XXXXXXXX")
 version=
 signer=
 for module in phone wear; do
@@ -19,6 +20,13 @@ for module in phone wear; do
     identity=$(sed -n "s/^package: name='xyz[.]draumaz[.]workout' versionCode='\([0-9]*\)' versionName='\([0-9.]*\)'.*/\2+\1/p" <<<"$info")
     if [[ -z $identity || ( -n $version && $identity != "$version" ) ]]; then
         echo "Unexpected application ID or mismatched versions" >&2
+        exit 1
+    fi
+    capability=pacepip_phone
+    if [[ $module == wear ]]; then capability=pacepip_watch; fi
+    resources=$("$tools/aapt2" dump resources "$source_apk")
+    if [[ $resources != *"array/android_wear_capabilities"* || $resources != *"$capability"* ]]; then
+        echo "Missing Wear OS capability in $module" >&2
         exit 1
     fi
     version=$identity
@@ -36,6 +44,6 @@ for module in phone wear; do
     echo "$module signer SHA-256 $signer"
 done
 (cd "$stage" && sha256sum *.apk > SHA256SUMS && sha256sum --check SHA256SUMS)
-mv "$stage"/*.apk "$stage/SHA256SUMS" dist/
+mv "$stage"/*.apk "$stage/SHA256SUMS" "$output/"
 rmdir "$stage"
-echo "Packaged $version in dist/"
+echo "Packaged $version in $output/"

@@ -25,7 +25,7 @@ Use JDK 17, Android SDK 37.2 and Build Tools 37.0.0. Set `ANDROID_HOME` to the S
 ./scripts/package-release.sh
 ```
 
-Keep both version names and codes in sync. Add a changelog under `fastlane/metadata/android/en-US/changelogs/<versionCode>.txt` and tag the release with its version number, such as `1.0.0`. Both modules use R8 and resource shrinking. The script checks the package, versions, R8 mapping headers, signatures and APK alignment, then writes the signed pair and checksums under `dist/`. Keep each module’s `build/outputs/mapping/release/mapping.txt` privately with the corresponding build for crash reports.
+Keep both version names and codes in sync. Add a changelog under `fastlane/metadata/android/en-US/changelogs/<versionCode>.txt` and tag the release with its version number, such as `1.0.0`. Both modules use R8 and resource shrinking. The script checks the package, versions, R8 mapping headers, signatures and APK alignment, then writes the signed pair and checksums under `dist/`. Pass a directory under the ignored `dist/` tree to keep test pairs separate, for example `./scripts/package-release.sh dist/candidates/1.0.1`. The checks include the capability arrays that Wear OS discovers by name. Keep each module’s `build/outputs/mapping/release/mapping.txt` privately with the corresponding build for crash reports.
 
 ### Build for development
 
@@ -69,7 +69,7 @@ adb -s "$PHONE" shell am broadcast -n xyz.draumaz.workout.debug/xyz.draumaz.work
 
 Open Pacepip → Accessibility and enable **Pacepip** in the watch accessibility settings. Return to the Fitbit exercise screen. To opt out, turn off Pacepip in the same settings.
 
-During an active Fitbit exercise the service reads visible labels from `com.fitbit.FitbitMobile`. It uses English and Russian descriptions, nearby labels and units. Metrics depend on the workout and page. Heart rate, calories, Active Zone Minutes, distance, steps, pace, speed, cadence, elevation gain, laps and floors have parsers. Distances and speeds display in metric units. Active Zone Minutes come directly from Fitbit. With notification access, the Wear OS stopwatch takes priority. Otherwise Pacepip confirms two timer advances alongside workout fields and anchors the result to elapsed realtime.
+During an active Fitbit exercise the service reads visible labels from `com.fitbit.FitbitMobile`. It uses English and Russian descriptions, nearby labels and units. Metrics depend on the workout and page. Heart rate, calories, Active Zone Minutes, distance, steps, pace, speed, cadence, elevation gain, laps and floors have parsers. Metric units are the default. The phone can display miles, mph, pace per mile and feet. The stored units are unchanged. Active Zone Minutes come directly from Fitbit. With notification access, the Wear OS stopwatch takes priority. Otherwise Pacepip confirms two timer advances alongside workout fields and anchors the result to elapsed realtime.
 
 While the watch is interactive, events from Fitbit’s MainActivity can bring the next read forward for two seconds after it opens or the timer returns to that known window. This covers both the Start screen and brief summaries. The window ID alone cannot end a workout. Reads stay at least 200 ms apart and require events. A visible **Start** or **Начать** control with a single recognized exercise name supplies a candidate in any Fitbit activity. Multiple recognized names, even within one description, are ambiguous. The candidate expires after 15 seconds and is consumed on timer confirmation. A conflicting exercise, menu, summary or manual dismissal clears it. The timer and metrics still have to confirm a workout independently.
 
@@ -88,7 +88,7 @@ A second page exposed a recognizable pulse without calories or zone minutes. Vis
 We tested a separate Fitbit-only accessibility service during two Aerobics sessions on a Pixel Watch 2. It had no notification listener or sensor permissions. These observations informed the default setup without notification access.
 
 - Fitbit showed `NoSwipeActivity` before the workout too. Confirm a start with workout metrics and an advancing duration. The same screen includes a wall clock. Neither session exposed a reliable workout name on the active screen.
-- The pause control changed from `приостановить` to `возобновить`. Ambient mode also exposed `приостановлено`. While running, the displayed duration froze for over two minutes in ambient mode as metrics kept updating. Advance elapsed time locally with a monotonic clock and resync from the interactive display.
+- The pause control changed from `приостановить` to `возобновить`. Ambient mode also exposed `приостановлено`. While running, the displayed duration froze for over two minutes in ambient mode as metrics kept updating. Advance elapsed time locally with a monotonic clock and resync from the interactive display. To correct a missed pause, the clock requires two consecutive confirmed interactive durations that agree on the discrepancy. A single stray or frozen reading cannot shorten it.
 - A 25-second visit to the watch face produced no Fitbit events. Returning restored the same workout window with the correct duration. Silence alone cannot distinguish a background workout from one that ended.
 - Both finishes returned to Fitbit’s `MainActivity` with a summary and exercise menu. Test this combination across workout types before trusting it as an end signal. The service received no `TYPE_NOTIFICATION_STATE_CHANGED` events for workout start or finish.
 
@@ -108,6 +108,20 @@ The watch checks passive capabilities at runtime and subscribes only during a de
 - The ≈ symbol marks estimates. Late starts, missing intervals and process restarts can cause undercounting. These figures may differ from Fitbit's session totals.
 
 The watch anchors elapsed time to Fitbit’s stopwatch using Android’s monotonic clock, which includes deep sleep. It sends session changes immediately and schedules a heartbeat every ten seconds during a real workout. Sleep may delay delivery. An existing sensor or accessibility callback can send an overdue heartbeat without waking the watch. The next snapshot includes the entire active interval, even if the phone has already reached its 25-second offline limit. With the dashboard open, the viewing phone can receive additional samples at two-second intervals. This request expires after 30 seconds unless renewed. The listener schedules no heartbeats while idle.
+
+## Local regression checks
+
+Run `./gradlew testDebugUnitTest` with JDK 17. The phone and watch JVM suites use Robolectric with Android 15, including native Compose rendering. The shared tests use plain JUnit. Test data is synthetic. The watch Tile and complication display coarse state and request updates only when that state changes. They do not request periodic refreshes.
+
+For a signing-key migration, first build the new code using the **existing** certificate and update in place. Export and check the archive before moving to a build signed with another key. Android will reject an in-place update between those certificates. Do not uninstall as part of the update procedure. The phone and watch always need matching signatures for Data Layer communication.
+
+### 1.0.1 device checks
+
+- Keep watch notification access off. Check launch via the Fitbit Exercise tile, pause and resume, a visit to the watch face, ambient mode and a normal finish. Check live and saved readings, the chart and localized labels.
+- On a short disposable test, let the phone and watch disconnect, finish in Fitbit and reconnect. Check the results queue clears and a single entry arrives. A second workout must retain its own Live Update.
+- Choose a preferred metric, rearrange the list, rotate the screen, check large text, and verify screen-on behavior during pause and after minimizing.
+- Check the Pacepip Tile, the short and long complication, opening the watch app, and manual stop confirmation. Verify that backing out of the dialog leaves mirroring running.
+- Use a test archive for transfer. Verify duplicate imports add zero rows, a damaged archive changes nothing, and deleting a workout followed by Undo restores the graph.
 
 ## Emulator checks
 
@@ -147,7 +161,13 @@ WorkoutAccess reports grouped event counts, time between scans in milliseconds o
 
 ## Data and constraints
 
-With optional notification access the watch observes ongoing notifications from Fitbit packages. It recognizes the workout category and Fitbit’s WhsService channel regardless of language. Common English and Russian titles map to workout types. Other workout titles are preserved when available. The tested notification used a Wear OS Ongoing Activity stopwatch named `elapsedTime` and provided no other readings or controls. No duplicate exercise recording, independent sensor sampling or Shizuku access is used. The app keeps workout state in memory and sends snapshots and immediate commands over the Wear OS Data Layer, which can use Google infrastructure when Bluetooth is unavailable. The phone stores the final non-demo packet once per session in an app-private SQLite database excluded from backups. A lost final message can leave a gap in history. The watch has no persistent history or backend.
+With optional notification access the watch observes ongoing notifications from Fitbit packages. It recognizes the workout category and Fitbit’s WhsService channel regardless of language. Common English and Russian titles map to workout types. Other workout titles are preserved when available. The tested notification used a Wear OS Ongoing Activity stopwatch named `elapsedTime` and provided no other readings or controls. No duplicate exercise recording, independent sensor sampling or Shizuku access is used. The app keeps live workout state in memory and sends snapshots and immediate commands over the Wear OS Data Layer, which can use Google infrastructure when Bluetooth is unavailable. The watch sends a final message for compatibility with 1.0.0 and submits an urgent DataItem at `/workout/v1/results/<UUID>`. While Play services is unavailable, a private file in the watch’s no-backup directory stages the result for replay on app or service start, query or phone reconnection. Once the Data Layer accepts the item the staging file is deleted. Live snapshots and commands are never queued.
+
+The phone handles changed items and also reconciles pending items on query. Acknowledgement means removing the exact origin URI after a successful SQLite commit. Repeated deliveries are harmless. A delayed result has its own notification and never replaces a newer Live Update. The version 2 database keeps the version 1 workouts table, adding a table of deleted IDs to prevent resurrection on retry. Undo and deliberate imports may restore those IDs. Neither device backs up health data. The watch keeps no permanent history.
+
+Pacepip stores at most 360 elapsed-time heart-rate points per result, progressively thinning long runs. The phone plots live samples already received. The watch adds its trace to the completed packet, including when the phone was disconnected. Zone labels require an unambiguous English or Russian description on a matching pulse reading. No age formula, extra sampling, or estimate of Active Zone Minutes is involved.
+
+History export uses the system document picker, a versioned binary archive and a CRC32 integrity check. The file is unencrypted. Import validates record size, version, counts, identity, workout state, sample ordering and checksum. The merge commits only after the entire file validates. A bad file leaves the existing database unchanged. The archive stores no settings, permissions, secrets or signing material.
 
 A watch heartbeat refreshes session connectivity independently of metric timestamps. After 25 seconds without an update the phone stops the timer, disables commands and removes the notification. The dashboard clears after 90 seconds. Reopening the phone app requests the current watch state. No end command is persisted or retried. The watch rejects commands for the wrong session, stale requests and actions the current session does not offer.
 

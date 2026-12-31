@@ -25,7 +25,7 @@ Install the **phone** APK on your phone and the **wear** APK on your watch from 
 2. Select **Pacepip** and turn it on. This lets Pacepip detect workouts and read the metrics visible in Fitbit.
 3. Open **Fitbit Exercise**, start a workout and leave the timer visible for a few seconds. Look for the live notification on your phone.
 
-On the phone, tap **Setup complete** to review your settings or **View workout** to open a live session.
+On the phone, tap **Setup complete** to review your settings or **View workout** to open a live session. The watch can show a Pacepip Tile and a watch face complication. Both open the watch app and show setup or workout status. They never show your heart rate or workout name on a watch face.
 
 That’s all you need. You can skip **More options**.
 
@@ -42,13 +42,27 @@ That’s all you need. You can skip **More options**.
 
 Pause, resume and finish in Fitbit on your watch. The timer keeps going in ambient mode. If readings stop updating, return to Fitbit’s workout screen. The title may say **Workout** when Fitbit doesn’t show the activity name.
 
+Use the sliders button to open **Customize dashboard**. Move your most important readings to the top, choose the first page and switch between metric and imperial units. These preferences apply to the dashboard and the order and units of Live Update readings. If a favorite page is unavailable, the overview opens instead. **Keep screen on** is off by default and applies only while viewing a live, unpaused workout.
+
+Swipe to **Heart rate** to see the chart when Pacepip has at least two readings. The chart uses samples already received during mirroring. It can have gaps. A zone label appears only if Fitbit reports it. Active Zone Minutes always come from Fitbit.
+
 When you finish, tap **You completed a workout** to see your total time and final readings. **Done** dismisses the notification and keeps the saved result. If Pacepip missed the finish, choose **Stop mirroring** on the dashboard or watch to save the latest readings. This leaves Fitbit alone.
 
 ## Workout history
 
-Open **Pacepip → Workout history** on your phone. Tap a workout to revisit its results, or use the trash button to delete your local copy. This never changes your Fitbit history.
+The home screen shows this week’s activity and a shortcut to your latest workout. Open **Workout history** to filter by exercise or calendar date. Monthly totals follow the filters. Tap a workout to revisit its results. Personal bests compare duration and measured distance with your earlier completed workouts of the same type. Manually stopped sessions are excluded from record comparisons.
 
-Pacepip saves the final summary when your phone receives it. Keep the devices connected through the end of your workout. Previews and older workouts from Fitbit aren’t imported. Clearing app data or uninstalling Pacepip removes your saved summaries.
+Use the trash button to delete a local workout. Tap **Undo** to get it back. This never changes your Fitbit history.
+
+A workout finished while disconnected can arrive after your watch reconnects. Look in the watch app for results waiting to sync. Open Pacepip on the phone to check again. Previews and earlier workouts from Fitbit aren’t imported.
+
+### Transfer your history
+
+1. On the old phone, open **Workout history** and use the top-right menu → **Export history**. Save the `.pacepip` file in a private location. It contains unencrypted health data.
+2. On the destination phone, open the same menu → **Import history** and select the file. Existing workouts are kept. A deleted workout can be restored from an older file.
+3. Check the imported results before removing any old copy. Clearing app data or uninstalling Pacepip removes the history on that device.
+
+For ordinary updates with the same signing key, your history stays on the phone without an export.
 
 ## Quick fixes
 
@@ -59,6 +73,6 @@ Pacepip saves the final summary when your phone receives it. Keep the devices co
 
 ## Privacy
 
-Pacepip doesn’t need a separate sign-in, take screenshots or record a second workout. It sends readings through Wear OS, which may use Google’s servers when Bluetooth is unavailable. Pacepip stores completed summaries privately on this phone and excludes them from Android backup. It has no server of its own.
+Pacepip doesn’t need a separate sign-in, take screenshots or record a second workout. It sends readings through Wear OS, which may use Google’s servers when Bluetooth is unavailable. The watch queues finished workouts until the phone saves them. Pacepip stores completed summaries and the sampled heart-rate chart privately on the phone, excluded from Android backup. After deletion it keeps just the workout ID to prevent a delayed delivery from undoing your deletion. Exported files are under your control. Pacepip has no server of its own.
 
 [Developer guide and testing notes](docs/development.md)
