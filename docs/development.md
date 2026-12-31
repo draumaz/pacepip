@@ -46,6 +46,8 @@ Open Pacepip → Accessibility and enable **Pacepip** in the watch accessibility
 
 During an active Fitbit exercise the service reads visible labels from `com.fitbit.FitbitMobile`. It uses English and Russian descriptions, nearby labels and units. Metrics depend on the workout and page. Heart rate, calories, Active Zone Minutes, distance, steps, pace, speed, cadence, elevation gain, laps and floors have parsers. Distances and speeds display in metric units. Active Zone Minutes come directly from Fitbit. With notification access, the Wear OS stopwatch takes priority. Otherwise Pacepip confirms two timer advances alongside workout fields and anchors the result to elapsed realtime.
 
+While the watch is interactive, events from Fitbit’s MainActivity can bring the next read forward for two seconds after it opens or the timer returns to that known window. This covers both the Start screen and brief summaries. The window ID alone cannot end a workout. Reads stay at least 200 ms apart and require events. A visible **Start** or **Начать** control with a single recognized exercise name supplies a candidate in any Fitbit activity. Multiple recognized names, even within one description, are ambiguous. The candidate expires after 15 seconds and is consumed on timer confirmation. A conflicting exercise, menu, summary or manual dismissal clears it. The timer and metrics still have to confirm a workout independently.
+
 The service checks on connection, workout start or resume and promptly on return to the Fitbit summary. It groups ordinary Fitbit events into at most one read per second while interactive or every three seconds while noninteractive. There is no screen polling, wake lock, screenshot capture, gesture injection or sign-in. Workout messages include recognized metrics, sample times, the workout type when known and session state. The service does not send screen text. A visible control by itself cannot trigger a command.
 
 Visit other Fitbit metric pages to populate additional readings. The mirror keeps totals for this session in memory through page switches and pauses. If another app covers Fitbit or ambient mode stops delivering updates, live fields expire after 25 seconds and available fallback readings take over. No hidden page is opened automatically.
@@ -104,6 +106,10 @@ adb -s "$WEAR_AVD" shell am instrument -w xyz.draumaz.workout.debug.test/android
 ```
 
 ## Fitbit test matrix
+
+With watch notification access off, launch Aerobics from the Exercise tile at normal speed and leave the timer visible for at least 15 seconds. Check the activity name and icon on the phone, then the dashboard, results notification and history. Repeat after backing out of the Aerobics Start page and choosing Walking. A missing or ambiguous Start page should leave the title as **Workout**.
+
+On the Pixel Watch 2 with Fitbit in Russian, the tile launch showed both Aerobics and Walking in the menu, then a nearly empty `MainActivity`. Content changes in that same window exposed Aerobics and a Start control naming Aerobics before `NoSwipeActivity`. No click or selection event was observed. The phone showed Aerobics live and on completion with notification access off. One quick exit missed the summary and needed Stop mirroring. After retaining the menu window ID across the timer transition, a 19-second workout finished automatically and appeared as Aerobics in history. A separate test lasting under four seconds did not trigger mirroring.
 
 Start with a manual walk or run, then try strength training. Compare watch and phone at start, while moving, paused, resumed and finished. Repeat with ambient mode, screen off and another watch app in front. Check the system chip, redacted lock-screen version, dashboard dismissal, later reconnection and a second session. Android controls notification promotion and how much private content is visible on the lock screen.
 

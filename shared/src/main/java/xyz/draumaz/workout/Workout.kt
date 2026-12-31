@@ -233,15 +233,27 @@ fun reportedDuration(text: String): Long? {
     return ((hours.toLongOrNull() ?: 0) * 3600 + minutes.toLong() * 60 + seconds.toLong()) * 1000
 }
 
+// Accessibility descriptions can merge several exercise names into one label.
+private val notificationNames = listOf(
+    "Running" to Regex("""\b(run|running|treadmill|бег|пробежка|беговая дорожка)\b""", RegexOption.IGNORE_CASE),
+    "Walking" to Regex("""\b(walk|walking|hike|hiking|ходьба|прогулка|поход)\b""", RegexOption.IGNORE_CASE),
+    "Cycling" to Regex("""\b(bike|cycling|biking|велосипед|велотренажер|велотренажёр|велоспорт)\b""", RegexOption.IGNORE_CASE),
+    "Strength" to Regex("""\b(weights|strength|weightlifting|силовая|силовые|тяжелая атлетика)\b""", RegexOption.IGNORE_CASE),
+    "Aerobics" to Regex("""\b(aerobics|аэробика)\b""", RegexOption.IGNORE_CASE)
+)
+
+internal val exerciseNames = notificationNames + listOf(
+    "Swimming" to Regex("""\b(swimming|плавание)\b""", RegexOption.IGNORE_CASE),
+    "Yoga" to Regex("""\b(yoga|йога)\b""", RegexOption.IGNORE_CASE)
+)
+
 // Fitbit localizes titles, but the platform category is independent of the watch language.
-fun fitbitWorkoutKind(text: String, category: String?, channel: String?, title: String? = null): String? = when {
-    Regex("""\b(run|running|treadmill|бег|пробежка|беговая дорожка)\b""", RegexOption.IGNORE_CASE).containsMatchIn(text) -> "Running"
-    Regex("""\b(walk|walking|hike|hiking|ходьба|прогулка|поход)\b""", RegexOption.IGNORE_CASE).containsMatchIn(text) -> "Walking"
-    Regex("""\b(bike|cycling|biking|велосипед|велотренажер|велотренажёр|велоспорт)\b""", RegexOption.IGNORE_CASE).containsMatchIn(text) -> "Cycling"
-    Regex("""\b(weights|strength|weightlifting|силовая|силовые|тяжелая атлетика)\b""", RegexOption.IGNORE_CASE).containsMatchIn(text) -> "Strength"
-    Regex("""\b(aerobics|аэробика)\b""", RegexOption.IGNORE_CASE).containsMatchIn(text) -> "Aerobics"
-    category == "workout" || channel == "com.fitbit.services.WhsService" ->
-        title?.trim()?.takeIf { it.length in 1..48 && '\n' !in it } ?: "Workout"
-    Regex("""\b(workout|exercise|training|swimming|yoga|тренировка|плавание|йога)\b""", RegexOption.IGNORE_CASE).containsMatchIn(text) -> "Workout"
-    else -> null
+fun fitbitWorkoutKind(text: String, category: String?, channel: String?, title: String? = null): String? {
+    notificationNames.firstOrNull { it.second.containsMatchIn(text) }?.let { return it.first }
+    return when {
+        category == "workout" || channel == "com.fitbit.services.WhsService" ->
+            title?.trim()?.takeIf { it.length in 1..48 && '\n' !in it } ?: "Workout"
+        Regex("""\b(workout|exercise|training|swimming|yoga|тренировка|плавание|йога)\b""", RegexOption.IGNORE_CASE).containsMatchIn(text) -> "Workout"
+        else -> null
+    }
 }

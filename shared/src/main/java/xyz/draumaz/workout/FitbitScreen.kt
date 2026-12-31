@@ -16,6 +16,7 @@ class FitbitScreen {
     private var last = 0L
 
     fun dismiss() {
+        selection = null
         ignored = window
         clearTimers()
     }
@@ -25,20 +26,36 @@ class FitbitScreen {
         moving = emptySet()
     }
 
+    private fun observeSelection(labels: List<String>, now: Long): Boolean {
+        val hasStart = labels.any(start::containsMatchIn)
+        if (!hasStart && selection == null) return false
+        val names = exerciseNames.filter { (_, pattern) -> labels.any(pattern::containsMatchIn) }
+        if (hasStart) {
+            selection = names.singleOrNull()?.first
+            selectedAt = now
+        } else if (names.any { it.first != selection }) {
+            selection = null
+        }
+        return hasStart
+    }
+
     fun observe(id: Int, workoutPage: Boolean, mainPage: Boolean, labels: List<String>,
                 fields: Set<FitbitField>, interactive: Boolean, now: Long, active: Boolean): Update? {
-        if (mainPage) {
-            clearTimers()
-            val report = labels.any { summary.containsMatchIn(it) }
-            val menu = labels.any { it.trim().lowercase() in menuTitles }
-            if (report || menu) ignored = null
-            if (active && (report || menu)) return Update(finished = true)
-            if (labels.any { start.containsMatchIn(it) }) {
-                selection = labels.mapNotNull { fitbitWorkoutKind(it, null, null) }
-                    .filterNot { it == "Workout" }.distinct().singleOrNull()
-                selectedAt = now
+        // Look for Start even when the activity is unknown. Keep the stricter
+        // MainActivity requirement for finishing a running mirror.
+        if (mainPage || !active) {
+            val menuOrReport = labels.any { it.trim().lowercase() in menuTitles || summary.containsMatchIn(it) }
+            if (menuOrReport) {
+                selection = null
+                if (mainPage) ignored = null
+            } else if (!active && interactive && observeSelection(labels, now)) {
+                clearTimers()
+                return null
             }
-            return null
+            if (mainPage) {
+                clearTimers()
+                return if (active && menuOrReport) Update(finished = true) else null
+            }
         }
         if (!workoutPage || id == ignored) return null
         if (window != id) {
@@ -71,7 +88,9 @@ class FitbitScreen {
         previous = times
         last = now
         if (confirmed == null) return null
-        val kind = selection.takeIf { now - selectedAt < 30_000 }
+        // A timer already running before this selection belongs to a different exercise.
+        val age = now - selectedAt
+        val kind = selection.takeIf { !active && age in 0..15_000 && confirmed <= age + 1000 }
         selection = null
         return Update(confirmed, false, kind)
     }
@@ -84,5 +103,32 @@ class FitbitScreen {
         val start = Regex("""\b(start|начать)\b""", RegexOption.IGNORE_CASE)
         val summary = Regex("""\b(summary|workout complete|exercise complete|тренировке|итоги тренировки|тренировка завершена)\b""", RegexOption.IGNORE_CASE)
         val menuTitles = setOf("exercises", "workouts", "тренировки")
+    }
+}
+
+/** Fitbit reuses its menu window after the timer closes. Content can arrive
+ * before the activity event, or be the only event before the user leaves. */
+class FitbitWindows {
+    var main: Int? = null
+        private set
+    private var returning = false
+    private var fastUntil = 0L
+
+    fun onEvent(id: Int, activity: String?, now: Long): Boolean {
+        if (activity?.endsWith(".MainActivity") == true) {
+            main = id
+            returning = false
+            fastUntil = now + 2000
+        } else if (activity != null) {
+            if (id == main) main = null
+            returning = activity.endsWith(".NoSwipeActivity")
+            fastUntil = 0
+        }
+        if (id != main) return false
+        if (returning) {
+            returning = false
+            fastUntil = now + 2000
+        }
+        return now < fastUntil
     }
 }

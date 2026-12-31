@@ -21,7 +21,7 @@ class FitbitAccessibility : AccessibilityService() {
     private var lastScan = 0L
     private var events = 0
     private var workoutWindow: Int? = null
-    private var mainWindow: Int? = null
+    private var windows = FitbitWindows()
     private val scan = Runnable {
         val session = Mirror.session ?: return@Runnable
         val now = SystemClock.uptimeMillis()
@@ -29,11 +29,18 @@ class FitbitAccessibility : AccessibilityService() {
         lastScan = now
         var count = 0
         val labels = mutableListOf<String>()
+        val selecting = session.needsScreen && Mirror.current.value == null
         var stopwatch = false
         fun read(node: AccessibilityNodeInfo, depth: Int): FitbitNode? {
             if (depth > 14 || ++count > 100 || node.packageName?.toString() != FITBIT_PACKAGE) return null
             val label = if (node.isVisibleToUser) {
-                node.contentDescription?.toString()?.takeIf(String::isNotBlank) ?: node.text?.toString().orEmpty()
+                val description = node.contentDescription?.toString()?.takeIf(String::isNotBlank)
+                val text = node.text?.toString().orEmpty()
+                // A named control can expose its action and title separately.
+                if (selecting && description != null && text.isNotBlank() && text != description) {
+                    labels.add(text.take(160))
+                }
+                description ?: text
             } else ""
             if (label.contains("секундомер", true) || label.contains("stopwatch", true)) stopwatch = true
             if (label.isNotBlank()) labels.add(label.take(160))
@@ -49,11 +56,11 @@ class FitbitAccessibility : AccessibilityService() {
         val tree = root?.let { read(it, 0) }
         val fields = tree?.let(FitbitMetrics::parse).orEmpty()
         // Binding in the middle of an exercise can miss the activity change.
-        if (tree != null && root.windowId != mainWindow && (stopwatch || (FitbitField.ENERGY in fields && FitbitField.ZONE in fields))) {
+        if (tree != null && root.windowId != windows.main && (stopwatch || (FitbitField.ENERGY in fields && FitbitField.ZONE in fields))) {
             workoutWindow = root.windowId
         }
         val matched = tree != null && root.windowId == workoutWindow
-        if (tree != null) session.screenRead(root.windowId, matched, root.windowId == mainWindow,
+        if (tree != null) session.screenRead(root.windowId, matched, root.windowId == windows.main,
             labels, fields, power.isInteractive)
         if (BuildConfig.DEBUG) Log.d("WorkoutAccess",
             "events=$events gapMs=$gap interactive=" + power.isInteractive +
@@ -70,20 +77,17 @@ class FitbitAccessibility : AccessibilityService() {
 
     override fun onAccessibilityEvent(event: AccessibilityEvent) {
         if (event.packageName?.toString() != FITBIT_PACKAGE) return
-        if (event.eventType == AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED) {
-            val name = event.className?.toString().orEmpty()
-            if (name.endsWith("Activity")) {
-                workoutWindow = event.windowId.takeIf { name.endsWith(".NoSwipeActivity") }
-                mainWindow = event.windowId.takeIf { name.endsWith(".MainActivity") }
-                // Catch the brief summary before Fitbit exits.
-                if (mainWindow != null && Mirror.session?.needsScreen == true && Mirror.current.value != null) {
-                    Mirror.handler.removeCallbacks(scan)
-                    Mirror.handler.postDelayed(scan, 180)
-                }
-            }
-        }
+        val activity = if (event.eventType == AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED)
+            event.className?.toString()?.takeIf { it.endsWith("Activity") } else null
+        if (activity != null) workoutWindow = event.windowId.takeIf { activity.endsWith(".NoSwipeActivity") }
         events++
-        requestScan()
+        // Both the named Start control and the summary can appear after the
+        // activity transition. Only accelerate events from the known menu window.
+        val transition = windows.onEvent(event.windowId, activity, SystemClock.elapsedRealtime())
+        if (transition && Mirror.session?.needsScreen == true && power.isInteractive) {
+            Mirror.handler.removeCallbacks(scan)
+            Mirror.handler.postAtTime(scan, maxOf(SystemClock.uptimeMillis(), lastScan + 200))
+        } else requestScan()
     }
 
     fun requestScan() {
@@ -97,7 +101,7 @@ class FitbitAccessibility : AccessibilityService() {
     fun reset() {
         Mirror.handler.removeCallbacks(scan)
         workoutWindow = null
-        mainWindow = null
+        windows = FitbitWindows()
         events = 0
     }
 

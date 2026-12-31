@@ -9,6 +9,92 @@ class FitbitScreenTest {
     private fun read(now: Long, time: String, id: Int = 4, awake: Boolean = true, active: Boolean = false) =
         screen.observe(id, true, false, listOf("19:22", time, "Pace 05:45 /km"), fields, awake, now, active)
 
+    private fun preview(vararg labels: String, workoutPage: Boolean = false, mainPage: Boolean = false) =
+        screen.observe(2, workoutPage, mainPage, labels.toList(), emptySet(), true, 0, false)
+
+    private fun confirm(start: Long = 1000, id: Int = 4): FitbitScreen.Update {
+        assertNull(read(start, "00:00", id))
+        assertNull(read(start + 1000, "00:01", id))
+        return requireNotNull(read(start + 2000, "00:02", id))
+    }
+
+    @Test fun onlyKnownMenuWindowGetsBriefFasterReadsOnLaunchAndReturn() {
+        val windows = FitbitWindows()
+        assertTrue(windows.onEvent(12, "exercise.MainActivity", 0))
+        assertTrue(windows.onEvent(12, null, 500))
+        assertFalse(windows.onEvent(12, null, 2000))
+        assertFalse(windows.onEvent(13, "exercise.NoSwipeActivity", 3000))
+        assertFalse(windows.onEvent(13, null, 3100))
+        assertFalse(windows.onEvent(14, null, 90_000))
+        assertTrue(windows.onEvent(12, null, 91_000))
+        assertEquals(12, windows.main)
+        assertFalse(windows.onEvent(12, null, 93_000))
+        assertFalse(windows.onEvent(12, "exercise.NoSwipeActivity", 94_000))
+        assertNull(windows.main)
+    }
+
+    @Test fun tileMenuThenLoadingThenNamedStartControlInSameWindow() {
+        fun main(now: Long, vararg labels: String) = screen.observe(12, false, true, labels.toList(),
+            emptySet(), true, now, false)
+        assertNull(main(0, "Аэробика", "Ходьба"))
+        assertNull(main(580))
+        assertNull(main(1020, "Аэробика", "Начать Аэробика"))
+        assertEquals("Aerobics", confirm(3500, id = 13).type)
+    }
+
+    @Test fun briefStartScreenDoesNotRequireMainActivity() {
+        assertNull(preview("Аэробика", "Начать"))
+        assertEquals("Aerobics", confirm().type)
+        assertNull(confirm(5000, id = 5).type)
+    }
+
+    @Test fun startCanAlreadyBeInWorkoutWindow() {
+        assertNull(preview("Start walking", workoutPage = true))
+        assertEquals("Walking", confirm(id = 2).type)
+    }
+
+    @Test fun exerciseListIsNotASelectionEvenWhenMergedIntoOneDescription() {
+        preview("Аэробика", "Ходьба", "Начать", mainPage = true)
+        assertNull(confirm().type)
+        preview("Aerobics, Walking, Start", mainPage = true)
+        assertNull(confirm().type)
+    }
+
+    @Test fun genericNotificationKindsStillCountAsCompetingExerciseNames() {
+        preview("Аэробика", "Йога", "Начать")
+        assertNull(confirm().type)
+    }
+
+    @Test fun returningToMenuCancelsSelection() {
+        preview("Аэробика", "Начать", mainPage = true)
+        preview("Тренировки", "Ходьба", "Аэробика", mainPage = true)
+        assertNull(confirm().type)
+    }
+
+    @Test fun conflictingNamesCancelEvenWithoutMenuHeading() {
+        preview("Аэробика", "Начать")
+        preview("Аэробика", "Ходьба")
+        assertNull(confirm().type)
+    }
+
+    @Test fun timerPredatingSelectionKeepsGenericType() {
+        preview("Aerobics", "Start")
+        read(1000, "04:00")
+        read(2000, "04:01")
+        assertEquals(FitbitScreen.Update(242000, false), read(3000, "04:02"))
+    }
+
+    @Test fun staleSelectionCannotNameANewSession() {
+        preview("Aerobics", "Start", mainPage = true)
+        assertNull(confirm(16_000).type)
+    }
+
+    @Test fun dismissedSelectionCannotNameANewSession() {
+        preview("Walking", "Start", mainPage = true)
+        screen.dismiss()
+        assertNull(confirm(id = 5).type)
+    }
+
     @Test fun needsFieldsAndTwoTicksAndIgnoresWallTime() {
         screen.observe(2, false, true, listOf("Аэробика", "Начать"), emptySet(), true, 0, false)
         assertNull(read(1000, "00:00"))
