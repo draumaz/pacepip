@@ -1,0 +1,2 @@
+<!-- Google Play services discovers this array by resource name. -->
+<resources xmlns:tools="http://schemas.android.com/tools" tools:keep="@array/android_wear_capabilities" />

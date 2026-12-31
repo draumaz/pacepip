@@ -29,14 +29,16 @@ android {
 }
 dependencies {
     testImplementation("junit:junit:4.13.2")
-    testImplementation("org.robolectric:robolectric:4.18")
+    testImplementation("org.robolectric:robolectric:4.18.1")
     testImplementation("androidx.compose.ui:ui-test-junit4")
+    debugImplementation("androidx.wear.tiles:tiles-renderer:1.6.2")
     debugImplementation("androidx.compose.ui:ui-test-manifest")
     androidTestImplementation("androidx.test:runner:1.7.0")
     androidTestImplementation("junit:junit:4.13.2")
     implementation(project(":shared"))
     implementation("androidx.fragment:fragment:1.9.2")
     implementation("androidx.health:health-services-client:1.1.0")
+    implementation("androidx.concurrent:concurrent-futures:1.3.0")
     implementation("androidx.wear:wear-ongoing:1.1.1")
     implementation("androidx.wear.tiles:tiles:1.6.2")
     implementation("androidx.wear.protolayout:protolayout:1.4.2")

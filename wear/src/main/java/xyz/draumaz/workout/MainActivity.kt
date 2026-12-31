@@ -1,36 +1,49 @@
 package xyz.draumaz.workout
 
 import android.Manifest
-import xyz.draumaz.workout.shared.R.string.app_name
 import android.app.NotificationManager
-import androidx.core.net.toUri
 import android.content.ComponentName
 import android.content.Intent
 import android.os.Bundle
 import android.provider.Settings
 import androidx.activity.ComponentActivity
+import androidx.activity.compose.BackHandler
 import androidx.activity.compose.setContent
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.*
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.ui.res.colorResource
 import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
-import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import androidx.wear.compose.material3.*
+import androidx.core.net.toUri
 import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.repeatOnLifecycle
+import androidx.wear.compose.material3.*
+import com.google.android.gms.common.ConnectionResult
+import com.google.android.gms.common.GoogleApiAvailability
+import com.google.android.gms.wearable.CapabilityClient
+import com.google.android.gms.wearable.DataClient
 import com.google.android.gms.wearable.Wearable
 import kotlinx.coroutines.delay
+import xyz.draumaz.workout.shared.R as SharedR
 
 class MainActivity : ComponentActivity() {
     private var granted by mutableStateOf(false)
-    private var connected by mutableStateOf(false)
+    private var connection by mutableIntStateOf(R.string.checking)
+    private var pending by mutableIntStateOf(0)
     private var activity by mutableStateOf(false)
     private var heart by mutableStateOf(false)
     private var background by mutableStateOf(false)
@@ -50,86 +63,209 @@ class MainActivity : ComponentActivity() {
             .isNotificationListenerAccessGranted(ComponentName(this, FitbitListener::class.java))
     }
 
+    private var generation = 0
+    private var available = false
+    private val link = CapabilityClient.OnCapabilityChangedListener { checkPhone() }
+    private val changes = DataClient.OnDataChangedListener { checkResults() }
+    private val results = "wear://*$RESULTS".toUri()
+
+    private fun checkPhone() {
+        if (!available) {
+            connection = R.string.play_services
+            return
+        }
+        val request = ++generation
+        Wearable.getCapabilityClient(this).getCapability(PHONE_CAPABILITY, CapabilityClient.FILTER_REACHABLE)
+            .addOnCompleteListener(this) { capability ->
+                if (request != generation) return@addOnCompleteListener
+                if (capability.isSuccessful && capability.result.nodes.isNotEmpty()) connection = R.string.paired
+                else Wearable.getNodeClient(this).connectedNodes.addOnCompleteListener(this) { nodes ->
+                    if (request == generation) connection =
+                        if (nodes.isSuccessful && nodes.result.isNotEmpty()) R.string.app_missing else R.string.missing_phone
+                }
+            }
+    }
+
+    private fun checkResults() {
+        if (!available) return
+        Wearable.getDataClient(this).getDataItems(results, DataClient.FILTER_PREFIX).addOnSuccessListener { items ->
+            try {
+                pending = items.count
+            } finally {
+                items.release()
+            }
+        }
+    }
+
+    override fun onStart() {
+        super.onStart()
+        available = GoogleApiAvailability.getInstance().isGooglePlayServicesAvailable(this) == ConnectionResult.SUCCESS
+        if (!available) return
+        Wearable.getCapabilityClient(this).addListener(link, PHONE_CAPABILITY)
+        Wearable.getDataClient(this).addListener(changes, results, DataClient.FILTER_PREFIX)
+    }
+
+    override fun onStop() {
+        if (available) {
+            Wearable.getCapabilityClient(this).removeListener(link, PHONE_CAPABILITY)
+            Wearable.getDataClient(this).removeListener(changes)
+        }
+        available = false
+        super.onStop()
+    }
+
     override fun onResume() {
         super.onResume()
         refreshHealth()
         refreshNotificationAccess()
-        Wearable.getNodeClient(this).connectedNodes.addOnSuccessListener { connected = it.isNotEmpty() }
+        checkPhone()
+        checkResults()
+        ResultOutbox.retry(applicationContext)
     }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         setContent {
-            MaterialTheme {
-                val workout by Mirror.current.collectAsState()
-                val status by Mirror.status.collectAsState()
-                LaunchedEffect(status) { refreshNotificationAccess() }
-                var now by remember { mutableLongStateOf(System.currentTimeMillis()) }
-                LaunchedEffect(workout?.id) {
-                    lifecycle.repeatOnLifecycle(Lifecycle.State.STARTED) {
-                        while (workout != null) {
-                            now = System.currentTimeMillis()
-                            delay(1000)
-                        }
-                    }
-                }
-                Column(Modifier.fillMaxSize().background(Color.Black).verticalScroll(rememberScrollState())
-                    .padding(horizontal = 24.dp, vertical = 32.dp),
-                    horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                    Text(if (workout?.demo == true) "Demo" else workout?.type ?: getString(app_name),
-                        color = Color(0xFFBEF679), fontSize = 22.sp)
-                    workout?.time(now)?.let { Text(duration(it), fontSize = 24.sp) }
-                    Text(status, textAlign = TextAlign.Center)
-                    Text(if (connected) "Phone paired" else "No phone nearby", color = Color.LightGray, fontSize = 12.sp)
-                    val reading by FitbitAccessibility.connected.collectAsState()
-                    if (workout?.actions?.contains(Action.STOP_MIRROR) == true) {
-                        Button(onClick = { Mirror.session?.stopMirroring() }) { Text("Stop mirroring") }
-                        Text("Fitbit keeps recording.", fontSize = 12.sp)
-                    }
-                    if (!reading) {
-                        Text("Tap Accessibility, select Pacepip and turn it on.", textAlign = TextAlign.Center)
-                        Text(getString(R.string.fitbit_access_description), fontSize = 12.sp, textAlign = TextAlign.Center)
-                        Button(onClick = {
-                            runCatching { startActivity(Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS)) }
-                                .onFailure { startActivity(Intent(Settings.ACTION_SETTINGS)) }
-                        }) { Text("Accessibility") }
-                    } else {
-                        Text("Start in Fitbit and keep the timer visible for a few seconds.",
-                            textAlign = TextAlign.Center, fontSize = 13.sp)
-                    }
-                    if (BuildConfig.DEBUG && (reading || granted) && workout?.demo != false) {
-                        Button(onClick = { Mirror.toggleDemo() }) {
-                            Text(if (workout == null) "Start demo" else "End demo")
-                        }
-                    }
+            MaterialTheme(colorScheme = dynamicColorScheme(this) ?: ColorScheme()) {
+                AppScaffold {
                     var more by rememberSaveable { mutableStateOf(false) }
-                    Button(onClick = { more = !more }) { Text(if (more) "Show less" else "More options") }
-                    if (more) {
-                        Text(if (granted) "Notification access on" else "Optional notification access",
-                            textAlign = TextAlign.Center)
-                        Text("Allows access to all notifications. Pacepip uses Fitbit’s for workout names, timing and background detection.",
-                            fontSize = 12.sp, textAlign = TextAlign.Center)
-                        if (!granted) NotificationSetup()
-                        val healthStatus by WatchHealth.status.collectAsState()
-                        Text(healthStatus, textAlign = TextAlign.Center)
-                        Text("Optional watch readings during Fitbit workouts. Estimates may differ from Fitbit.",
-                            textAlign = TextAlign.Center, fontSize = 12.sp)
-                        if (!activity) Button(onClick = { request.launch(Manifest.permission.ACTIVITY_RECOGNITION) }) {
-                            Text("Motion & energy")
+                    BackHandler(enabled = more) { more = false }
+                    val workout by Mirror.current.collectAsStateWithLifecycle()
+                    val status by Mirror.status.collectAsStateWithLifecycle()
+                    val reading by FitbitAccessibility.connected.collectAsStateWithLifecycle()
+                    LaunchedEffect(status) { refreshNotificationAccess() }
+                    var now by remember { mutableLongStateOf(System.currentTimeMillis()) }
+                    LaunchedEffect(workout?.id, workout?.paused) {
+                        lifecycle.repeatOnLifecycle(Lifecycle.State.STARTED) {
+                            while (workout != null && workout?.paused == false) {
+                                now = System.currentTimeMillis()
+                                delay(1000)
+                            }
                         }
-                        if (!heart) Button(onClick = { request.launch(heartPermission) }) {
-                            Text("Heart rate")
-                        } else if (!background && backgroundPermission != null) {
-                            Text("To receive heart rate with Fitbit open, allow background access.",
-                                textAlign = TextAlign.Center, fontSize = 12.sp)
-                            Button(onClick = { request.launch(backgroundPermission) }) { Text("Allow background") }
+                    }
+                    var confirm by remember(workout?.id) { mutableStateOf(false) }
+                    key(more) {
+                        val list = rememberLazyListState()
+                        ScreenScaffold(scrollState = list, edgeButton = {
+                            EdgeButton(onClick = { more = !more }) {
+                                Text(stringResource(if (more) R.string.less else R.string.more))
+                            }
+                        }) { padding ->
+                            LazyColumn(Modifier.fillMaxSize().padding(horizontal = 18.dp), state = list,
+                                contentPadding = padding, horizontalAlignment = Alignment.CenterHorizontally,
+                                verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                                if (more) {
+                                    item { MoreOptions() }
+                                } else {
+                                    item {
+                                        Row(verticalAlignment = Alignment.CenterVertically,
+                                            horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                                            Image(painterResource(SharedR.drawable.pip), null, Modifier.size(32.dp)
+                                                .background(colorResource(SharedR.color.pip_background), CircleShape))
+                                            Text(when {
+                                                workout?.demo == true -> stringResource(R.string.demo)
+                                                workout != null -> workoutLabel(requireNotNull(workout).type)
+                                                else -> stringResource(SharedR.string.app_name)
+                                            }, color = MaterialTheme.colorScheme.primary, textAlign = TextAlign.Center,
+                                                style = MaterialTheme.typography.titleMedium)
+                                        }
+                                    }
+                                    workout?.time(now)?.let { time ->
+                                        item { Text(duration(time), style = MaterialTheme.typography.numeralMedium) }
+                                    }
+                                    item {
+                                        Text(if (workout?.paused == true) stringResource(R.string.tile_paused)
+                                            else watchStatus(status), textAlign = TextAlign.Center,
+                                            style = MaterialTheme.typography.bodyMedium)
+                                    }
+                                    if (workout?.actions?.contains(Action.STOP_MIRROR) == true) item {
+                                        Button(onClick = { confirm = true }) { Text(stringResource(R.string.stopped)) }
+                                    }
+                                    if (!reading) {
+                                        item { Hint(stringResource(R.string.instruction)) }
+                                        item { Hint(stringResource(R.string.fitbit_access_description)) }
+                                        item {
+                                            Button(onClick = {
+                                                runCatching { startActivity(Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS)) }
+                                                    .onFailure { startActivity(Intent(Settings.ACTION_SETTINGS)) }
+                                            }) { Text(stringResource(R.string.accessibility)) }
+                                        }
+                                    } else if (workout == null) item { Hint(stringResource(R.string.start_hint)) }
+                                    item { Hint(stringResource(connection)) }
+                                    if (pending > 0) item { Hint(stringResource(R.string.waiting_results, pending)) }
+                                    if (connection == R.string.app_missing || connection == R.string.missing_phone) item {
+                                        FilledTonalButton(onClick = {
+                                            connection = R.string.checking
+                                            checkPhone()
+                                            checkResults()
+                                            ResultOutbox.retry(applicationContext)
+                                        }) { Text(stringResource(R.string.check_again)) }
+                                    }
+                                    if (BuildConfig.DEBUG && (reading || granted) && workout?.demo != false) item {
+                                        Button(onClick = { Mirror.toggleDemo() }) {
+                                            Text(stringResource(if (workout == null) R.string.start_demo else R.string.end_demo))
+                                        }
+                                    }
+                                }
+                            }
                         }
-                        Button(onClick = {
-                            startActivity(Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, "package:$packageName".toUri()))
-                        }) { Text("App settings") }
+                    }
+                    Dialog(visible = confirm, onDismissRequest = { confirm = false }) {
+                        Column(Modifier.fillMaxSize().background(Color.Black).verticalScroll(rememberScrollState())
+                            .padding(horizontal = 22.dp, vertical = 28.dp), horizontalAlignment = Alignment.CenterHorizontally,
+                            verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                            Text(stringResource(R.string.stop_title), textAlign = TextAlign.Center)
+                            Hint(stringResource(R.string.keep_recording))
+                            Button(onClick = {
+                                confirm = false
+                                if (Mirror.current.value?.id == workout?.id) Mirror.session?.stopMirroring()
+                            }) { Text(stringResource(R.string.save)) }
+                            FilledTonalButton(onClick = { confirm = false }) { Text(stringResource(R.string.cancel)) }
+                        }
                     }
                 }
             }
+        }
+    }
+
+    @Composable
+    private fun Hint(value: String) {
+        Text(value, textAlign = TextAlign.Center, style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant)
+    }
+
+    @Composable
+    private fun MoreOptions() {
+        val healthStatus by WatchHealth.status.collectAsStateWithLifecycle()
+        Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Text(stringResource(if (granted) R.string.notification_on else R.string.notification_optional),
+                textAlign = TextAlign.Center, style = MaterialTheme.typography.titleMedium)
+            Hint(stringResource(R.string.notification_hint))
+            if (!granted) NotificationSetup()
+            Text(stringResource(when (healthStatus) {
+                "Metrics paused" -> R.string.metrics_paused
+                "Backup readings off" -> R.string.metrics_off
+                "Checking watch sensors…" -> R.string.metrics_checking
+                "No supported metrics" -> R.string.metrics_none
+                "Metrics unavailable" -> R.string.metrics_unavailable
+                "Waiting for watch readings" -> R.string.metrics_waiting
+                "Metric access lost" -> R.string.metrics_lost
+                "Receiving watch data" -> R.string.metrics_receiving
+                else -> R.string.metrics_idle
+            }), textAlign = TextAlign.Center)
+            Hint(stringResource(R.string.optional_readings))
+            if (!activity) Button(onClick = { request.launch(Manifest.permission.ACTIVITY_RECOGNITION) }) {
+                Text(stringResource(R.string.activity))
+            }
+            if (!heart) Button(onClick = { request.launch(heartPermission) }) {
+                Text(stringResource(R.string.heart))
+            } else if (!background && backgroundPermission != null) {
+                Hint(stringResource(R.string.background_info))
+                Button(onClick = { request.launch(backgroundPermission) }) { Text(stringResource(R.string.background_access)) }
+            }
+            Button(onClick = {
+                startActivity(Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, "package:$packageName".toUri()))
+            }) { Text(stringResource(R.string.app_settings)) }
         }
     }
 
@@ -144,11 +280,11 @@ class MainActivity : ComponentActivity() {
                     hasSettings = false
                     showCommand = true
                 }
-            }) { Text("Set up") }
+            }) { Text(stringResource(R.string.set_up)) }
         }
-        Button(onClick = { showCommand = true }) { Text("ADB command") }
+        Button(onClick = { showCommand = true }) { Text(stringResource(R.string.adb_command)) }
         if (!hasSettings) {
-            Text("Use a computer to allow notification access.", fontSize = 12.sp, textAlign = TextAlign.Center)
+            Text(stringResource(R.string.adb_computer), fontSize = 12.sp, textAlign = TextAlign.Center)
         }
         Dialog(visible = showCommand, onDismissRequest = { showCommand = false }) {
             val command = remember {
@@ -161,18 +297,18 @@ class MainActivity : ComponentActivity() {
                 horizontalAlignment = Alignment.CenterHorizontally,
                 verticalArrangement = Arrangement.spacedBy(10.dp)
             ) {
-                Text("ADB setup", color = MaterialTheme.colorScheme.primary, textAlign = TextAlign.Center)
-                Text("Connect only this watch to ADB. On your computer, run this as one line.",
+                Text(stringResource(R.string.adb_setup), color = MaterialTheme.colorScheme.primary, textAlign = TextAlign.Center)
+                Text(stringResource(R.string.adb_instructions),
                     fontSize = 12.sp, textAlign = TextAlign.Center)
                 Text(command, Modifier.fillMaxWidth()
                     .background(MaterialTheme.colorScheme.surfaceContainer, MaterialTheme.shapes.medium)
                     .padding(8.dp), fontFamily = FontFamily.Monospace, fontSize = 12.sp, lineHeight = 16.sp)
-                Text("This lets ${getString(app_name)} read watch notifications to detect Fitbit workouts.",
+                Text(stringResource(R.string.adb_detail),
                     fontSize = 12.sp, textAlign = TextAlign.Center)
                 Button(onClick = {
                     refreshNotificationAccess()
                     showCommand = false
-                }) { Text("Done") }
+                }) { Text(stringResource(R.string.done)) }
             }
         }
     }

@@ -109,6 +109,7 @@ class WatchSession(private val applicationContext: Context) {
             FitbitAccessibility.connected.value || notifications != null -> "Ready for Fitbit"
             else -> "Enable Accessibility on the watch"
         }
+        Glance.refresh(applicationContext)
     }
 
     fun screenRead(id: Int, workoutPage: Boolean, mainPage: Boolean, labels: List<String>,
