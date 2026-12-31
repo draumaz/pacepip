@@ -18,7 +18,6 @@ Pacepip needs an app on each device. There’s no packaged GitHub release yet. T
 
 1. Open **Pacepip** and tap **Notifications** → **Allow**.
 2. Turn on **Live Updates** if available.
-3. Tap **Preview workout** to try the dashboard with sample data.
 
 ### On your watch
 

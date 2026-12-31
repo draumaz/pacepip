@@ -119,12 +119,13 @@ class MainActivity : ComponentActivity() {
                         Spacer(Modifier.height(8.dp))
                         Text(if (current == null) "Start a workout in Fitbit on your watch to see it here."
                             else "Open your live workout to see the latest readings.")
-                        Spacer(Modifier.height(20.dp))
-                        Button(onClick = {
-                            startActivity(Intent(this@MainActivity, Dashboard::class.java)
-                                .putExtra("preview", current == null))
-                        }, modifier = Modifier.heightIn(min = 52.dp)) {
-                            Text(if (current == null) "Preview workout" else "View workout", fontFamily = flex)
+                        if (current != null) {
+                            Spacer(Modifier.height(20.dp))
+                            Button(onClick = {
+                                startActivity(Intent(this@MainActivity, Dashboard::class.java))
+                            }, modifier = Modifier.heightIn(min = 52.dp)) {
+                                Text("View workout", fontFamily = flex)
+                            }
                         }
                     }
                 }

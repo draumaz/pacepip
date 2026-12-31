@@ -15,7 +15,7 @@ adb -s "$WATCH" install -r wear/build/outputs/apk/debug/wear-debug.apk
 
 Set PHONE and WATCH to the serials of the intended Pixel devices first. Both apps must share an application ID and signing key. Debug builds use xyz.draumaz.workout.debug.
 
-1. On the phone, open Pacepip and enable notifications and Live Updates. Preview workout is a self-contained demo that never sends watch commands.
+1. On the phone, open Pacepip and enable notifications and Live Updates.
 2. On the watch, choose **Accessibility** in Pacepip and enable Pacepip in Settings. Start an exercise in Fitbit and keep the timer visible through several ticks. Verify the phone receives readings, then finish in Fitbit and check **Workout history**.
 3. In debug builds, tap **Start demo** on the watch. Verify the phone timer, notification tap, pause, resume and end confirmation. End the demo before starting a Fitbit workout. Demos do not enter workout history.
 
