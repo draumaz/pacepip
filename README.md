@@ -12,7 +12,7 @@ Start a Fitbit workout on your Pixel Watch and follow it on your Android phone. 
 
 You’ll need a paired Pixel Watch with Fitbit and a phone running Android 14 or later. The status bar timer requires Android 16 or later. We’ve tested Pacepip on a Pixel Watch 2 and Pixel 9.
 
-Pacepip needs an app on each device. There’s no packaged GitHub release yet. To install it today, follow the [build and install guide](docs/development.md#build-and-install). Once installed, you can set up workout mirroring right on your watch without ADB.
+Install the **phone** APK on your phone and the **wear** APK on your watch from the same [GitHub release](https://github.com/draumaz/pacepip/releases). Both apps must have the same signing certificate. See the [install guide](docs/development.md#build-and-install) for watch sideloading or building from source. Once installed, you can set up workout mirroring right on your watch without ADB.
 
 ### On your phone
 

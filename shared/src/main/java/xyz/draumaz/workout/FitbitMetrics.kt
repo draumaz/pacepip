@@ -29,6 +29,7 @@ data class FitbitNode(val label: String, val children: List<FitbitNode> = emptyL
 
 object FitbitMetrics {
     private val space = Regex("""[\s\u00a0\u202f]+""")
+    private val attachedUnit = Regex("""(?<=\d)(?=\p{L})""")
     private val groupedInteger = Regex("""\d{1,3},\d{3}""")
     private val number = Regex("""\d{1,3}(?: \d{3})+|\d+(?:[.,]\d+)?""")
     private val clock = Regex("""(?<![\d:])(\d{1,3}):([0-5]\d)(?![\d:])""")
@@ -72,7 +73,7 @@ object FitbitMetrics {
 
     fun field(label: String): Pair<FitbitField, Int>? {
         if (label.length > 160 || label.none(Char::isDigit)) return null
-        val s = label.lowercase().replace('ё', 'е').replace(space, " ").trim()
+        val s = label.lowercase().replace('ё', 'е').replace(space, " ").replace(attachedUnit, " ").trim()
         if (ignore.containsMatchIn(s) || '-' in s || '−' in s) return null
         val avg = average.containsMatchIn(s)
         val miles = mile.containsMatchIn(s)
@@ -82,6 +83,8 @@ object FitbitMetrics {
             val seconds = time.groupValues[1].toInt() * 60 + time.groupValues[2].toInt()
             return (if (avg) AVG_PACE else PACE) to (seconds / if (miles) 1.609344 else 1.0).roundToInt()
         }
+        // A malformed pace with a distance unit is still not a distance.
+        if (pace.containsMatchIn(s)) return null
         val n = number.findAll(s).singleOrNull()?.value?.replace(" ", "") ?: return null
         val matches = rules.filter { it.second.containsMatchIn(s) }
         if (matches.size > 1 && matches.map { it.first } != listOf(CADENCE, STEPS)) return null

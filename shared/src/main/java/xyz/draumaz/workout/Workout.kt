@@ -37,7 +37,8 @@ data class Workout(
     val fitbit: Map<FitbitField, WatchSample> = emptyMap(),
     val manualStop: Boolean = false
 ) {
-    fun stale(now: Long) = now - at > STALE
+    fun remainingFreshness(now: Long) = STALE - (now - at).coerceIn(0L, STALE)
+    fun stale(now: Long) = remainingFreshness(now) == 0L
     fun time(now: Long) = elapsed?.plus(if (paused || ended) 0L else (now - at).coerceIn(0L, STALE))
     fun advance(now: Long) = copy(at = now, elapsed = time(now))
     fun completed(now: Long) = advance(now).copy(
@@ -216,12 +217,17 @@ private fun Workout.fallbackReadings(now: Long) = buildList {
 }
 
 fun parseMetrics(base: Workout, text: String, now: Long): Workout {
-    fun number(unit: String) = Regex("""(?i)(\d+(?:[.,]\d+)?)\s*(?:$unit)\b""")
+    fun number(unit: String) = Regex("""(?i)(?<![\d.,])(?<!\d:)(\d+(?:[.,]\d+)?)\s*(?:$unit)\b""")
         .find(text)?.groupValues?.get(1)?.replace(',', '.')?.toDoubleOrNull()
     val bpm = number("bpm|beats per minute")?.toInt()?.takeIf { it in 20..250 }
     val kcal = number("kcal|cal|calories")?.toInt()
-    val metres = number("km(?!/)|kilometers?")?.times(1000) ?: number("mi(?!/)|miles?")?.times(1609.344) ?: number("m|meters?")
-    val speed = number("km/h|kph") ?: number("mph")?.times(1.609344)
+    val perHour = """\s*(?:/\s*(?:h|hr|hour)|per\s+hour)\b"""
+    val km = "km|kilomet(?:er|re)s?"
+    val mi = "mi|miles?"
+    val metres = number("(?:$km)(?!$perHour)")?.times(1000)
+        ?: number("(?:$mi)(?!$perHour)")?.times(1609.344)
+        ?: number("m|met(?:er|re)s?")
+    val speed = number("(?:$km)$perHour|kph") ?: number("(?:$mi)$perHour|mph")?.times(1.609344)
     return base.copy(bpm = bpm, metres = metres?.toInt(), kcal = kcal, speedKph = speed, sampled = now)
 }
 

@@ -97,11 +97,11 @@ class FitbitScreen {
 
     private companion object {
         val clock = Regex("""(?<![\d:])(?:(\d{1,2}):)?(\d{1,2}):([0-5]\d)(?![\d:])""")
-        val excluded = Regex("""pace|темп|/|split|interval|remaining|остал|интервал|круг|lap""", RegexOption.IGNORE_CASE)
+        val excluded = Regex("""pace|темп|/|split|interval|remaining|остал|интервал|круг|\blaps?\b""", RegexOption.IGNORE_CASE)
         val resume = Regex("""\b(resume|paused|возобновить|продолжить|приостановлено)\b""", RegexOption.IGNORE_CASE)
         val pause = Regex("""\b(pause|приостановить)\b""", RegexOption.IGNORE_CASE)
         val start = Regex("""\b(start|начать)\b""", RegexOption.IGNORE_CASE)
-        val summary = Regex("""\b(summary|workout complete|exercise complete|тренировке|итоги тренировки|тренировка завершена)\b""", RegexOption.IGNORE_CASE)
+        val summary = Regex("""\b(summary|workout complete|exercise complete|(?:отч[её]т|сводка|данные|информация) о тренировке|итоги тренировки|тренировка завершена)\b""", RegexOption.IGNORE_CASE)
         val menuTitles = setOf("exercises", "workouts", "тренировки")
     }
 }

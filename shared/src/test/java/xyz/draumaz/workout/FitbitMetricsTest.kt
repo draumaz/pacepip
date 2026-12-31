@@ -85,4 +85,16 @@ class FitbitMetricsTest {
         cache.sync(workout.copy(id = "new"))
         assertTrue(cache.attach(workout.copy(id = "new")).fitbit.isEmpty())
     }
+
+    @Test fun paceAndSpeedAreNotDistances() {
+        assertNull(FitbitMetrics.field("Pace 5 /km"))
+        assertNull(FitbitMetrics.field("Темп 5 на км"))
+        assertEquals(SPEED to 161, FitbitMetrics.field("10 miles per hour"))
+        assertEquals(SPEED to 161, FitbitMetrics.field("10 mi/h"))
+    }
+
+    @Test fun splitDistanceAndPaceUnits() {
+        assertEquals(DISTANCE to 1250, FitbitMetrics.field("1,25км"))
+        assertEquals(AVG_PACE to 300, FitbitMetrics.field("Average pace 08:03 per mile"))
+    }
 }

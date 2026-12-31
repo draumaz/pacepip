@@ -147,4 +147,15 @@ class FitbitScreenTest {
         assertEquals(result, Workout.decode(result.encode()))
         assertEquals(w, Workout.decode(w.encode()))
     }
+
+    @Test fun elapsedTimeIsNotALap() {
+        repeat(2) { assertNull(read(it * 1000L, "Elapsed time: 00:0$it")) }
+        assertEquals(2000L, read(2000, "Elapsed time: 00:02")?.elapsed)
+        repeat(4) { assertNull(read(3000L + it * 1000, "Lap time: 00:0$it", id = 5)) }
+    }
+
+    @Test fun aReturnToTheWorkoutIsNotASummary() {
+        assertNull(screen.observe(2, false, true, listOf("Вернуться к тренировке"),
+            emptySet(), true, 1000, true))
+    }
 }

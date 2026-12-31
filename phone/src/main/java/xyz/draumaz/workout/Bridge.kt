@@ -47,7 +47,7 @@ object Phone {
     fun receive(app: Context, incoming: Workout, node: String) {
         val next = incoming.withFinalSamples(workout.value)
         val now = System.currentTimeMillis()
-        if (next.at < latest || now - next.at !in -5000..STALE) return
+        if (next.at < latest || now - next.at !in -5000L until STALE) return
         if (next.id == finishedId) return
         val active = workout.value?.takeUnless { it.ended }
         if (next.ended && active != null && next.id != active.id) return
@@ -79,8 +79,9 @@ object Phone {
             expiry = Runnable {
                 app.getSystemService(NotificationManager::class.java).cancel(WORKOUT_ID)
                 status.value = "Watch unreachable"
-                main.postDelayed({ if (workout.value === next) workout.value = null }, EXPIRY - STALE)
-            }.also { main.postDelayed(it, STALE - (now - next.at)) }
+                // StateFlow can retain an equal instance after a duplicate packet.
+                main.postDelayed({ if (workout.value == next) workout.value = null }, EXPIRY - STALE)
+            }.also { main.postDelayed(it, next.remainingFreshness(now)) }
         }
     }
 
@@ -212,14 +213,20 @@ internal fun Context.notifyWorkout(w: Workout, preview: Boolean = false) {
         manager.notify(w.id, RESULT_ID, builder.build())
         return
     }
-    builder.setOngoing(true).setTimeoutAfter(STALE).setShowWhen(time != null && !w.paused)
+    // Reposting on app resume must not buy a disconnected workout another 25 seconds.
+    // Android interprets a zero timeout as no expiry.
+    builder.setOngoing(true).setTimeoutAfter(w.remainingFreshness(now).coerceAtLeast(1L))
+        .setShowWhen(time != null && !w.paused)
     if (time != null && !w.paused) builder.setWhen(now - time).setUsesChronometer(true)
     if (Build.VERSION.SDK_INT >= 36) {
         if (Build.VERSION.SDK_INT >= 37) builder.setRequestPromotedOngoing(true)
         else builder.addExtras(android.os.Bundle().apply { putBoolean("android.requestPromotedOngoing", true) })
         if (w.paused) builder.setShortCriticalText("Paused")
     }
-    builder.setPublicVersion(builder.build().clone())
+    builder.setPublicVersion(Notification.Builder(this, channel)
+        .setSmallIcon(R.drawable.ic_timer)
+        .setContentTitle(if (w.paused) "Workout paused" else "Workout in progress")
+        .setOngoing(true).build())
     if (Build.VERSION.SDK_INT >= 37 && showMetrics) {
         applyMetrics(builder, metrics)
     } else {

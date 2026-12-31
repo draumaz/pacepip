@@ -76,6 +76,14 @@ class WorkoutTest {
         assertEquals(now, run.advance(now + 5000).sampled)
     }
 
+    @Test fun delayedUpdatesKeepTheOriginalExpiryDeadline() {
+        assertEquals(STALE, run.remainingFreshness(now - 3000))
+        assertEquals(1000L, run.remainingFreshness(now + STALE - 1000))
+        assertEquals(0L, run.remainingFreshness(now + STALE + 1))
+        assertTrue(run.stale(now + STALE))
+        assertFalse(run.allows(end.copy(at = now + STALE), now + STALE))
+    }
+
     @Test fun unitsAndUnknowns() {
         val data = parseMetrics(run, "5,3 km · 156 bpm · 290 kcal", now)
         assertEquals(5300, data.metres)
@@ -107,5 +115,25 @@ class WorkoutTest {
         assertEquals("1:02:03", duration(3723000))
         assertEquals("05:30", run.copy(metres = 1000, elapsed = 330000).readings().last().value)
         assertEquals("Avg speed", run.copy(type = "Cycling").readings().last().name)
+    }
+
+    @Test fun notificationSpeedIsNotDistance() {
+        assertNull(parseMetrics(run, "Speed 12 km / h", now).metres)
+        assertNull(parseMetrics(run, "Speed 6 miles per hour", now).metres)
+        assertEquals(12.0, parseMetrics(run, "Speed 12 km / h", now).speedKph)
+    }
+
+    @Test fun notificationPaceIsNotDistance() {
+        assertNull(parseMetrics(run, "Pace 05:30 / km", now).metres)
+        assertNull(parseMetrics(run, "Pace 05:30 km", now).metres)
+        assertEquals(1500, parseMetrics(run, "Pace 05:30 km · Distance:1.5 km", now).metres)
+        assertEquals(120, parseMetrics(run, "Pulse:120 bpm", now).bpm)
+    }
+
+    @Test fun nativeNotificationDistanceIgnoresPassiveTiming() {
+        val session = run.copy(metres = 1000, elapsed = 300000,
+            passive = mapOf(Metric.DISTANCE to WatchSample(750, now - 60000)),
+            distanceElapsed = 240000)
+        assertEquals("05:00", session.readings().single { it.name == "Avg pace" }.value)
     }
 }

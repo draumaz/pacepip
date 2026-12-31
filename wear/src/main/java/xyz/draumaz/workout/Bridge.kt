@@ -115,7 +115,8 @@ class WatchSession(private val applicationContext: Context) {
                 finish()
                 return
             }
-            if (workoutPage && (fields.isNotEmpty() || change != null)) lastVisible = clock
+            val visible = workoutPage && (fields.isNotEmpty() || change != null)
+            if (visible) lastVisible = clock
             if (change != null && (old == null || change.paused != old.paused || change.elapsed != null)) {
                 val base = old ?: Workout(type = change.type ?: "Workout", at = now)
                 val next = workoutClock.observe(base.copy(at = now, paused = change.paused ?: base.paused,
@@ -124,6 +125,14 @@ class WatchSession(private val applicationContext: Context) {
                 native.sync(next)
                 native.update(fields, now)
                 Mirror.publish(next)
+                return
+            }
+            // After a long absence the regular heartbeat is suspended. A paused
+            // screen or unchanged readings won't otherwise trigger a publish.
+            if (visible && old != null && !Mirror.handler.hasCallbacks(heartbeat)) {
+                native.update(fields, now)
+                health.sync(old)
+                heartbeat.run()
                 return
             }
         }
@@ -163,7 +172,8 @@ class WatchSession(private val applicationContext: Context) {
         // Stop spending power on a possibly abandoned session. Reopening Fitbit
         // will resync the same clock. Silence is never a completion signal.
         if (needsScreen && SystemClock.elapsedRealtime() - lastVisible > 300_000L) {
-            health.sync(null)
+            // Stop passive delivery without throwing away this session's totals.
+            health.sync(current.copy(paused = true))
             return@Runnable
         }
         val next = if (current.demo) current.simulate(now)

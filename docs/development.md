@@ -4,6 +4,31 @@
 
 ## Build and install
 
+### Install a release
+
+Download both APKs from the same [release](https://github.com/draumaz/pacepip/releases). Install the phone APK on Android and sideload the wear APK onto the paired watch. On a computer with Android platform tools, run these commands from the download directory. Check the device models and set `PHONE` and `WATCH` to their respective ADB serials first.
+
+```sh
+adb devices -l
+adb -s "$PHONE" install -r pacepip-v1.0.0.apk
+adb -s "$WATCH" install -r pacepip-wear-v1.0.0.apk
+```
+
+Updating in place keeps your history. If Android reports a signature mismatch, stop and check which build you installed previously. Uninstalling removes your local history. After installation, follow [Getting started](../README.md#getting-started). Wireless debugging can be turned off.
+
+### Build release APKs
+
+Use JDK 17, Android SDK 37.2 and Build Tools 37.0.0. Set `ANDROID_HOME` to the SDK directory. Copy [keystore.properties.template](../keystore.properties.template) to the ignored `keystore.properties` in the project root and fill in the four signing fields. Keep the keystore outside the checkout. Alternatively, set `PACEPIP_STORE_FILE`, `PACEPIP_STORE_PASSWORD`, `PACEPIP_KEY_ALIAS` and `PACEPIP_KEY_PASSWORD`. Without credentials Gradle builds unsigned APKs, which the packaging script will reject.
+
+```sh
+./gradlew clean lintDebug lintRelease testDebugUnitTest :phone:assembleRelease :wear:assembleRelease
+./scripts/package-release.sh
+```
+
+Keep both version names and codes in sync. Add a changelog under `fastlane/metadata/android/en-US/changelogs/<versionCode>.txt` and tag the release with its version number, such as `1.0.0`. Both modules use R8 and resource shrinking. The script checks the package, versions, R8 mapping headers, signatures and APK alignment, then writes the signed pair and checksums under `dist/`. Keep each module’s `build/outputs/mapping/release/mapping.txt` privately with the corresponding build for crash reports.
+
+### Build for development
+
 Use JDK 17 and Android SDK 37.2. The phone supports Android 14 and later, with promoted notifications on Android 16 and later. The watch targets Wear OS API 36 and supports API 30 and later.
 
 ```sh
