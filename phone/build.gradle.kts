@@ -14,6 +14,9 @@ android {
         versionName = "1.0.1"
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }
+    androidResources {
+        localeFilters += listOf("en", "ru")
+    }
     buildTypes {
         debug { applicationIdSuffix = ".debug" }
         release {

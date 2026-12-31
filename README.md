@@ -19,6 +19,8 @@ Install the **phone** APK on your phone and the **wear** APK on your watch from 
 1. Open **Pacepip** and tap **Notifications** → **Allow**.
 2. Turn on **Live Updates** if available.
 
+Pacepip follows your phone’s language by default. To choose English or Russian, long-press the **Pacepip** icon and open **App info** → **Language**. This leaves the language on your watch unchanged.
+
 ### On your watch
 
 1. Open **Pacepip** and tap **Accessibility**.
