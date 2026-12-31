@@ -13,21 +13,22 @@ class WorkoutClock {
     private var hasStopwatch = false
     private var correction: Long? = null
 
-    /** An interactive, confirmed Fitbit timer can reveal a pause missed in the
-     * background. Require another consistent advance before shortening the clock.
-     * Notification refreshes and frozen ambient readings never enter this path. */
-    fun observeScreen(workout: Workout, realtime: Long, confirmed: Long?): Workout {
+    /** Start a named launch provisionally until Fitbit's first advancing timer
+     * replaces it. Thereafter a missed pause needs two consistent readings
+     * before shortening a verified clock. */
+    fun observeScreen(workout: Workout, realtime: Long, reading: Long?, estimated: Boolean = false): Workout {
+        if (estimated) return observe(workout, realtime, stopwatch = null, fallback = reading)
         val projected = time(realtime)
-        val behind = if (session == workout.id && !paused && !workout.paused &&
-            projected != null && confirmed != null) projected - confirmed else 0L
+        val behind = if (hasStopwatch && session == workout.id && !paused && !workout.paused &&
+            projected != null && reading != null) projected - reading else 0L
         val previous = correction
         val priorTime = anchor
-        val result = observe(workout, realtime, confirmed, null)
+        val result = observe(workout, realtime, reading, null)
         if (behind > 2000L) {
             if (previous != null && realtime - priorTime in 250..5000 &&
                 kotlin.math.abs(behind - previous) <= 1000) {
-                elapsed = confirmed
-                return result.copy(elapsed = confirmed)
+                elapsed = reading
+                return result.copy(elapsed = reading)
             }
             correction = behind
         }

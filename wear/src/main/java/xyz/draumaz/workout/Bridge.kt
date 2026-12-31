@@ -112,9 +112,8 @@ class WatchSession(private val applicationContext: Context) {
         Glance.refresh(applicationContext)
     }
 
-    fun enteredWorkout(id: Int, now: Long) {
-        if (needsScreen && Mirror.current.value == null) screen.enteredWorkout(id, now)
-    }
+    fun enteredWorkout(id: Int, now: Long) = needsScreen && Mirror.current.value == null &&
+        screen.enteredWorkout(id, now)
 
     fun screenRead(id: Int, workoutPage: Boolean, mainPage: Boolean, labels: List<String>,
                    fields: Map<FitbitField, Int>, interactive: Boolean) {
@@ -135,7 +134,7 @@ class WatchSession(private val applicationContext: Context) {
             if (change != null && (old == null || change.paused != old.paused || change.elapsed != null)) {
                 val base = old ?: Workout(type = change.type ?: "Workout", at = now)
                 val next = workoutClock.observeScreen(base.copy(at = now, paused = change.paused ?: base.paused,
-                    actions = setOf(Action.STOP_MIRROR)), clock, change.elapsed)
+                    actions = setOf(Action.STOP_MIRROR)), clock, change.elapsed, change.estimated)
                 // Seed the first packet with the screen's metrics.
                 native.sync(next)
                 native.update(fields, now, zone)

@@ -68,6 +68,17 @@ class WorkoutClockTest {
         assertEquals(171000L, clock.snapshot(resumed, wall, boot + 131000).elapsed)
     }
 
+    @Test fun firstConfirmedDurationReplacesTheEarlyAnchorEvenIfSlightlyShorter() {
+        val initial = clock.observeScreen(walk, boot, 1000, estimated = true)
+        val asleep = clock.snapshot(initial, wall + 20000, boot + 20000)
+        assertEquals(21000L, asleep.elapsed)
+        val confirmed = clock.observeScreen(asleep, boot + 23000, 23000)
+        assertEquals(23000L, confirmed.elapsed)
+        assertEquals(25000L, clock.snapshot(confirmed, wall + 25000, boot + 25000).elapsed)
+        // A later stray value no longer gets to move a verified timer backwards.
+        assertEquals(26000L, clock.observeScreen(confirmed, boot + 26000, 11000).elapsed)
+    }
+
     @Test fun strayDurationAfterSleepCannotShortenTimer() {
         val start = clock.observeScreen(walk, boot, 100000)
         assertEquals(220000L, clock.observeScreen(start, boot + 120000, 12000).elapsed)

@@ -5,13 +5,27 @@ import kotlin.math.abs
 /** Observations from Fitbit only. Never use the position of a clock in the tree. */
 class FitbitScreen {
     data class Update(val elapsed: Long? = null, val paused: Boolean? = null,
-                      val type: String? = null, val finished: Boolean = false)
+                      val type: String? = null, val finished: Boolean = false, val estimated: Boolean = false)
 
     private data class Opening(val elapsed: Long, val at: Long, val clocks: Set<Long>)
 
-    private data class Selection(val type: String, val at: Long, val window: Int? = null, val entered: Long = 0) {
+    private data class Selection(val type: String, val at: Long, val source: Int,
+                                 val window: Int? = null, val entered: Long = 0) {
+        var newActivity = false
         private var dimmed = false
-        var opening: Opening? = null
+        private var opening: Opening? = null
+
+        // Only a real NoSwipeActivity event in a different window can take
+        // this path. An inferred workout page or a lone clock is insufficient.
+        fun initialTime(times: Set<Long>, now: Long): Long? {
+            if (!newActivity || now - entered !in 0..5000L || times.size < 2) return null
+            val tick = times.singleOrNull { it <= 3000L } ?: return null
+            if (tick > now - entered + 1000) return null
+            // Content can beat the window event. Keep time from that first
+            // reading if the timer is already frozen when the event arrives.
+            val first = opening?.takeIf { it.elapsed == tick } ?: return tick
+            return tick + (now - first.at).coerceAtLeast(0)
+        }
 
         // A Pixel Watch may dim between the first two ticks. The next Fitbit
         // event can arrive several seconds later, followed by a frozen clock.
@@ -57,12 +71,12 @@ class FitbitScreen {
         moving = emptySet()
     }
 
-    private fun observeSelection(labels: List<String>, now: Long): Boolean {
+    private fun observeSelection(id: Int, labels: List<String>, now: Long, interactive: Boolean): Boolean {
         val hasStart = labels.any(start::containsMatchIn)
         if (!hasStart && selection == null) return false
         val names = exerciseNames.filter { (_, pattern) -> labels.any(pattern::containsMatchIn) }
         if (hasStart) {
-            selection = names.singleOrNull()?.let { Selection(it.first, now) }
+            selection = names.singleOrNull()?.takeIf { interactive }?.let { Selection(it.first, now, id) }
         } else if (names.any { it.first != selection?.type }) {
             selection = null
         }
@@ -71,13 +85,22 @@ class FitbitScreen {
 
     /** A tile launch may dim before the first timer tick. Bind a fresh Start
      * selection to one Fitbit workout window without starting a session. */
-    fun enteredWorkout(id: Int, now: Long) {
+    private fun bindWindow(id: Int, now: Long) {
         val selected = selection ?: return
         selection = when {
             selected.window == id -> selected
             selected.window != null || now - selected.at !in 0..15_000L -> null
             else -> selected.copy(window = id, entered = now)
         }
+    }
+
+    /** Called only for Fitbit's actual NoSwipeActivity window event. */
+    fun enteredWorkout(id: Int, now: Long): Boolean {
+        bindWindow(id, now)
+        val launch = selection ?: return false
+        if (launch.source == id || launch.newActivity) return false
+        launch.newActivity = true
+        return true
     }
 
     fun observe(id: Int, workoutPage: Boolean, mainPage: Boolean, labels: List<String>,
@@ -90,7 +113,7 @@ class FitbitScreen {
             if (menuOrReport) {
                 selection = null
                 if (mainPage) ignored = null
-            } else if (!active && interactive && observeSelection(labels, now)) {
+            } else if (!active && observeSelection(id, labels, now, interactive)) {
                 clearTimers()
                 return null
             }
@@ -100,7 +123,7 @@ class FitbitScreen {
             }
         }
         if (!workoutPage || id == ignored) return null
-        if (!active) enteredWorkout(id, now)
+        if (!active) bindWindow(id, now)
         if (window != id) {
             window = id
             clearTimers()
@@ -109,7 +132,7 @@ class FitbitScreen {
         val running = labels.any { pause.containsMatchIn(it) }
         val launch = selection?.takeIf { !active && it.window == id && now - it.entered in 0..30_000L &&
             FitbitField.ENERGY in fields && FitbitField.ZONE in fields }
-        if (paused) selection?.opening = null
+        if (paused) selection = null
         if (paused || fields.isEmpty() || (!interactive && launch == null)) {
             clearTimers()
             return when {
@@ -125,6 +148,11 @@ class FitbitScreen {
             val (h, m, s) = clock.findAll(label).singleOrNull()?.destructured ?: return@mapNotNull null
             ((h.toLongOrNull() ?: 0) * 3600 + m.toLong() * 60 + s.toLong()) * 1000
         }.toSet()
+        launch?.initialTime(times, now)?.let { elapsed ->
+            selection = null
+            clearTimers()
+            return Update(elapsed, false, launch.type, estimated = true)
+        }
         launch?.launchTime(times, now, interactive)?.let { elapsed ->
             selection = null
             clearTimers()
@@ -134,7 +162,7 @@ class FitbitScreen {
             clearTimers()
             return null
         }
-        // Outside a named launch that dimmed, require two successive advances.
+        // The normal interactive path requires two successive advances.
         val gap = now - last
         fun advances(t: Long, from: Set<Long>) = gap in 250..5000 &&
             from.any { t > it && abs(t - it - gap) <= 1000 }

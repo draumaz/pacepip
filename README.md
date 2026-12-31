@@ -40,7 +40,7 @@ That’s all you need. You can skip **More options**.
 
 ## During and after a workout
 
-Pause, resume and finish in Fitbit on your watch. The timer keeps going in ambient mode. If readings stop updating, return to Fitbit’s workout screen. The title may say **Workout** when Fitbit doesn’t show the activity name.
+Pause, resume and finish in Fitbit on your watch. The timer keeps going in ambient mode. If the display dims right after Start, Pip can start timing from Fitbit’s first visible reading and resync when the stopwatch moves again. If readings stop updating, return to Fitbit’s workout screen. The title may say **Workout** when Fitbit doesn’t show the activity name.
 
 Use the sliders button to open **Customize dashboard**. Move your most important readings to the top, choose the first page and switch between metric and imperial units. These preferences apply to the dashboard and the order and units of Live Update readings. If a favorite page is unavailable, the overview opens instead. **Keep screen on** is off by default and applies only while viewing a live, unpaused workout.
 

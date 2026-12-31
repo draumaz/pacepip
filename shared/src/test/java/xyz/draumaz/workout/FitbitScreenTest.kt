@@ -102,19 +102,16 @@ class FitbitScreenTest {
     @Test fun dimmingBetweenTicksKeepsProgressAcrossTheFirstAmbientBatch() {
         preview("Аэробика", "Начать", mainPage = true)
         assertNull(read(700, "00:00"))
-        screen.enteredWorkout(4, 720)
-        screen.enteredWorkout(4, 950)
         assertNull(read(1480, "00:01"))
         assertNull(read(2485, "00:01", awake = false))
         assertEquals(FitbitScreen.Update(6000, false, "Aerobics"), read(8100, "00:06", awake = false))
         assertNull(read(14500, "00:06", awake = false, active = true))
     }
 
-    @Test fun fullyAmbientLaunchNeedsMeasuredProgressAndASingleNamedStart() {
+    @Test fun ambientWithoutAnActivityEventNeedsProgressAndASingleNamedStart() {
         fun launch(vararg labels: String): FitbitScreen.Update? {
             val candidate = FitbitScreen()
             candidate.observe(2, false, true, labels.toList(), emptySet(), true, 0, false)
-            candidate.enteredWorkout(4, 2500)
             fun tick(now: Long, time: String) = candidate.observe(4, true, false, listOf("13:36", time),
                 fields, false, now, false)
             assertNull(tick(2800, "00:00"))
@@ -125,6 +122,76 @@ class FitbitScreenTest {
         assertNull(launch("Start", "Walking", "Aerobics"))
         assertNull(launch("Start"))
         assertNull(launch("Walking"))
+    }
+
+    @Test fun namedStartAndNewFitbitActivityCanConfirmASleepingZeroTimer() {
+        preview("Аэробика", "Начать", mainPage = true)
+        screen.enteredWorkout(4, 1000)
+        assertEquals(FitbitScreen.Update(0, false, "Aerobics", estimated = true),
+            read(1300, "00:00", awake = false))
+        assertNull(read(13000, "00:00", awake = false, active = true))
+        assertNull(read(14100, "00:00"))
+        assertNull(confirm(20000, id = 5).type)
+    }
+
+    @Test fun contentBeforeTheActivityEventCanStillOpenExactlyOnce() {
+        preview("Walking", "Start", mainPage = true)
+        assertNull(read(1200, "00:00"))
+        assertTrue(screen.enteredWorkout(4, 1220))
+        assertFalse(screen.enteredWorkout(4, 1380))
+        val initial = requireNotNull(read(1500, "00:00"))
+        assertEquals("Walking", initial.type)
+        assertTrue(initial.estimated)
+        assertEquals(300L, initial.elapsed)
+        assertNull(read(2100, "00:01", active = true))
+    }
+
+    @Test fun immediateDimResyncsOnWakeAndFinishesInTheSameSession() {
+        preview("Аэробика", "Начать")
+        assertTrue(screen.enteredWorkout(4, 1700))
+        val initial = requireNotNull(read(2300, "00:00", awake = false))
+        val clock = WorkoutClock()
+        val start = clock.observeScreen(Workout(type = requireNotNull(initial.type), at = 2300),
+            2300, initial.elapsed, initial.estimated)
+        assertNull(read(11000, "00:00", awake = false, active = true))
+        assertEquals(18700L, clock.snapshot(start, 21000, 21000).elapsed)
+        assertNull(read(22000, "00:20", active = true))
+        assertNull(read(23000, "00:21", active = true))
+        val update = requireNotNull(read(24000, "00:22", active = true))
+        assertFalse(update.estimated)
+        val synced = clock.observeScreen(start, 24000, update.elapsed, update.estimated)
+        assertEquals(22000L, synced.elapsed)
+        assertEquals("Aerobics", synced.type)
+        assertEquals(start.id, synced.id)
+        assertTrue(screen.observe(2, false, true, listOf("Итоги тренировки"), emptySet(), true,
+            25000, true)?.finished == true)
+    }
+
+    @Test fun allLaunchSignalsAreRequiredToStartOnOneReading() {
+        fun first(names: List<String> = listOf("Aerobics", "Start"), id: Int = 4,
+                  metrics: Set<FitbitField> = fields, labels: List<String> = listOf("15:41", "00:00"),
+                  entered: Long = 1000, scanned: Long = 1500): FitbitScreen.Update? {
+            val candidate = FitbitScreen()
+            candidate.observe(2, false, true, names, emptySet(), true, 0, false)
+            candidate.enteredWorkout(id, entered)
+            return candidate.observe(id, true, false, labels, metrics, false, scanned, false)
+        }
+        assertNotNull(first())
+        assertNull(first(names = listOf("Start", "Walking", "Aerobics")))
+        assertNull(first(names = listOf("Start")))
+        assertNull(first(names = listOf("Aerobics")))
+        assertNull(first(id = 2))
+        assertNull(first(metrics = setOf(FitbitField.ENERGY, FitbitField.PULSE)))
+        assertNull(first(metrics = setOf(FitbitField.ZONE)))
+        assertNull(first(labels = listOf("00:01")))
+        assertNull(first(labels = listOf("15:41", "07:02")))
+        assertNull(first(labels = listOf("15:41", "00:00", "Начать")))
+        assertNull(first(labels = listOf("15:41", "00:00", "Ходьба")))
+        assertNull(first(labels = listOf("15:41", "00:00", "Paused")))
+        assertNull(first(labels = listOf("15:41", "Pace 00:01 /km")))
+        assertNull(first(labels = listOf("15:41", "00:00", "00:01")))
+        assertNull(first(entered = 16000, scanned = 16500))
+        assertNull(first(scanned = 18000))
     }
 
     @Test fun frozenTimerAndLocalClockCannotStartAMirrorAfterDimming() {

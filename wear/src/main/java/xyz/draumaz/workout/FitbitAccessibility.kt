@@ -80,9 +80,10 @@ class FitbitAccessibility : AccessibilityService() {
         val activity = if (event.eventType == AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED)
             event.className?.toString()?.takeIf { it.endsWith("Activity") } else null
         val now = SystemClock.elapsedRealtime()
+        // A metrics tree can precede the activity event. Still pass the real
+        // event through so only an explicit transition can start a frozen timer.
         val entering = activity?.endsWith(".NoSwipeActivity") == true &&
-            event.windowId != workoutWindow && Mirror.current.value == null
-        if (entering) Mirror.session?.enteredWorkout(event.windowId, now)
+            Mirror.session?.enteredWorkout(event.windowId, now) == true
         if (activity != null) workoutWindow = event.windowId.takeIf { activity.endsWith(".NoSwipeActivity") }
         events++
         // Read once on entry before the display dims. Further fast reads are
