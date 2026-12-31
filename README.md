@@ -25,6 +25,8 @@ Pacepip needs an app on each device. There’s no packaged GitHub release yet. T
 2. Select **Pacepip** and turn it on. This lets Pacepip detect workouts and read the metrics visible in Fitbit.
 3. Open **Fitbit Exercise**, start a workout and leave the timer visible for a few seconds. Look for the live notification on your phone.
 
+On the phone, tap **Setup complete** to review your settings or **View workout** to open a live session.
+
 That’s all you need. You can skip **More options**.
 
 <details>

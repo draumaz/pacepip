@@ -147,10 +147,7 @@ private object WorkoutBadge {
     private var last: Pair<Key, Icon>? = null
 
     fun get(context: Context, @DrawableRes icon: Int): Icon {
-        val dark = context.resources.configuration.isNightModeActive
-        val key = Key(icon,
-            context.getColor(if (dark) android.R.color.system_primary_container_dark else android.R.color.system_primary_container_light),
-            context.getColor(if (dark) android.R.color.system_on_primary_container_dark else android.R.color.system_on_primary_container_light))
+        val key = Key(icon, context.getColor(R.color.pip_container), context.getColor(R.color.pip_ink))
         last?.let { if (it.first == key) return it.second }
         val bitmap = createBitmap(144, 144)
         val canvas = Canvas(bitmap)

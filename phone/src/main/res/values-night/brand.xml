@@ -1,0 +1,4 @@
+<resources>
+    <color name="pip_container">@android:color/system_primary_container_dark</color>
+    <color name="pip_ink">@android:color/system_on_primary_container_dark</color>
+</resources>

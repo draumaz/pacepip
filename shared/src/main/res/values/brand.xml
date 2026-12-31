@@ -1,4 +1,5 @@
 <resources>
     <string name="app_name" translatable="false">Pacepip</string>
     <color name="pip_background">#C2F77A</color>
+    <color name="pip_ink">#FFFFFF</color>
 </resources>

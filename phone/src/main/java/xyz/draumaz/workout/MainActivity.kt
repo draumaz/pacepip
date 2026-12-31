@@ -27,6 +27,8 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalUriHandler
@@ -137,34 +139,58 @@ class MainActivity : ComponentActivity() {
                     Text("Workout history", fontFamily = flex)
                 }
                 Spacer(Modifier.height(28.dp))
-                Text("Setup", style = displayStyle, fontSize = 22.sp, modifier = Modifier.padding(start = 12.dp, bottom = 12.dp))
-                Setup(Icons.Rounded.Watch, "Watch", status, true) {
-                    refresh()
+                val watchReady = status == "Ready for Fitbit" || status == "Mirroring workout" || status == "Connected"
+                val complete = watchReady && allowed && (Build.VERSION.SDK_INT < 36 || promoted)
+                var expanded by remember(complete) { mutableStateOf(false) }
+                if (complete) {
+                    Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(28.dp))
+                        .background(colors.surfaceContainer)
+                        .semantics { stateDescription = if (expanded) "Expanded" else "Collapsed" }
+                        .clickable { expanded = !expanded }.padding(18.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(14.dp)) {
+                        Icon(Icons.Rounded.CheckCircle, null, tint = colors.primary)
+                        Text("Setup complete", Modifier.weight(1f), fontFamily = flex, fontSize = 18.sp)
+                        Icon(if (expanded) Icons.Rounded.ExpandLess else Icons.Rounded.ExpandMore, null)
+                    }
+                } else {
+                    Text("Setup", style = displayStyle, fontSize = 22.sp, modifier = Modifier.padding(start = 12.dp, bottom = 12.dp))
                 }
-                Setup(Icons.Rounded.Notifications, "Notifications", if (allowed) "On" else "Allow workout updates") {
-                    if (!allowed && !shouldShowRequestPermissionRationale(Manifest.permission.POST_NOTIFICATIONS)
-                        && !getPreferences(0).getBoolean("asked", false)) {
-                        getPreferences(0).edit { putBoolean("asked", true) }
-                        permission.launch(Manifest.permission.POST_NOTIFICATIONS)
-                    } else startActivity(Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS)
-                        .putExtra(Settings.EXTRA_APP_PACKAGE, packageName))
-                }
-                Setup(Icons.Rounded.Timer, "Live Updates", when {
-                    Build.VERSION.SDK_INT < 36 -> "Standard notifications on this Android version"
-                    promoted -> "On"
-                    else -> "Enable the status bar timer"
-                }, last = true) {
-                    val settings = if (Build.VERSION.SDK_INT >= 36)
-                        Intent(Settings.ACTION_APP_NOTIFICATION_PROMOTION_SETTINGS)
-                    else Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS)
-                    settings.putExtra(Settings.EXTRA_APP_PACKAGE, packageName)
-                    runCatching { startActivity(settings) }.onFailure {
-                        startActivity(Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS)
-                            .putExtra(Settings.EXTRA_APP_PACKAGE, packageName))
+                val motion = MaterialTheme.motionScheme
+                AnimatedVisibility(!complete || expanded,
+                    enter = expandVertically(motion.defaultSpatialSpec(), expandFrom = Alignment.Top) + fadeIn(motion.fastEffectsSpec()),
+                    exit = shrinkVertically(motion.defaultSpatialSpec(), shrinkTowards = Alignment.Top) + fadeOut(motion.fastEffectsSpec())) {
+                    Column {
+                        if (complete) Spacer(Modifier.height(8.dp))
+                        Setup(Icons.Rounded.Watch, "Watch", status, watchReady, first = true) {
+                            refresh()
+                        }
+                        Setup(Icons.Rounded.Notifications, "Notifications", if (allowed) "On" else "Allow workout updates", allowed) {
+                            if (!allowed && !shouldShowRequestPermissionRationale(Manifest.permission.POST_NOTIFICATIONS)
+                                && !getPreferences(0).getBoolean("asked", false)) {
+                                getPreferences(0).edit { putBoolean("asked", true) }
+                                permission.launch(Manifest.permission.POST_NOTIFICATIONS)
+                            } else startActivity(Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS)
+                                .putExtra(Settings.EXTRA_APP_PACKAGE, packageName))
+                        }
+                        Setup(Icons.Rounded.Timer, "Live Updates", when {
+                            Build.VERSION.SDK_INT < 36 -> "Standard notifications on this Android version"
+                            promoted -> "On"
+                            else -> "Enable the status bar timer"
+                        }, ready = promoted, last = true) {
+                            val settings = if (Build.VERSION.SDK_INT >= 36)
+                                Intent(Settings.ACTION_APP_NOTIFICATION_PROMOTION_SETTINGS)
+                            else Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS)
+                            settings.putExtra(Settings.EXTRA_APP_PACKAGE, packageName)
+                            runCatching { startActivity(settings) }.onFailure {
+                                startActivity(Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS)
+                                    .putExtra(Settings.EXTRA_APP_PACKAGE, packageName))
+                            }
+                        }
+                        if (!watchReady) Text("On your watch, open ${getString(SharedR.string.app_name)} and turn on Accessibility. Leave Fitbit’s timer visible for a few seconds to start mirroring.",
+                            Modifier.padding(14.dp), color = colors.onSurfaceVariant, style = MaterialTheme.typography.bodyMedium)
                     }
                 }
-                Text("On your watch, open ${getString(SharedR.string.app_name)} and turn on Accessibility. Leave Fitbit’s timer visible for a few seconds to start mirroring.",
-                    Modifier.padding(14.dp), color = colors.onSurfaceVariant, style = MaterialTheme.typography.bodyMedium)
                 PacepipFooter()
             }
         }
@@ -216,7 +242,7 @@ private fun PacepipFooter() {
 }
 
 @Composable
-private fun Setup(icon: ImageVector, title: String, detail: String, first: Boolean = false,
+private fun Setup(icon: ImageVector, title: String, detail: String, ready: Boolean, first: Boolean = false,
                   last: Boolean = false, click: () -> Unit) {
     val top = if (first) 30.dp else 7.dp
     val bottom = if (last) 30.dp else 7.dp
@@ -229,7 +255,8 @@ private fun Setup(icon: ImageVector, title: String, detail: String, first: Boole
             Text(title, fontFamily = flex, fontSize = 17.sp)
             Text(detail, style = MaterialTheme.typography.bodyMedium, color = colors.onSurfaceVariant)
         }
-        Icon(Icons.Rounded.ChevronRight, null)
+        if (ready) Icon(Icons.Rounded.CheckCircle, "Complete", tint = colors.primary)
+        else Icon(Icons.Rounded.ChevronRight, null)
     }
     Spacer(Modifier.height(3.dp))
 }
