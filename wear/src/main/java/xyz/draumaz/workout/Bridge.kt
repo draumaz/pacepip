@@ -24,7 +24,7 @@ object Mirror {
     fun connect(context: Context): WatchSession =
         session ?: WatchSession(context.applicationContext).also {
             session = it
-            ResultOutbox.retry(context.applicationContext)
+            resultOutbox.retry(context.applicationContext)
         }
 
     var actions = emptyMap<Action, PendingIntent>()
@@ -60,7 +60,7 @@ object Mirror {
 
 class Bridge : WearableListenerService() {
     override fun onCapabilityChanged(info: CapabilityInfo) {
-        if (info.name == PHONE_CAPABILITY && info.nodes.isNotEmpty()) ResultOutbox.retry(applicationContext)
+        if (info.name == PHONE_CAPABILITY && info.nodes.isNotEmpty()) resultOutbox.retry(applicationContext)
     }
 
     override fun onMessageReceived(event: MessageEvent) {
@@ -68,7 +68,7 @@ class Bridge : WearableListenerService() {
         Mirror.handler.post {
             when (event.path) {
                 QUERY -> {
-                    ResultOutbox.retry(app)
+                    resultOutbox.retry(app)
                     val client = Wearable.getMessageClient(app)
                     client.sendMessage(event.sourceNodeId, STATUS, Mirror.status.value.toByteArray())
                     Mirror.session?.snapshot()?.let { client.sendMessage(event.sourceNodeId, STATE, it.encode()) }
@@ -252,7 +252,7 @@ class WatchSession(private val applicationContext: Context) {
         sentAt = SystemClock.elapsedRealtime()
         val state = if (workout.ended) workout else enrich(workout)
         if (state.ended) {
-            ResultOutbox.submit(applicationContext, state)
+            resultOutbox.submit(applicationContext, state)
             trace.clear()
         }
         // Immediate delivery also supports a phone that has not upgraded yet.

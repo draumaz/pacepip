@@ -2,17 +2,29 @@ package xyz.draumaz.workout
 
 import android.content.Context
 import android.util.AtomicFile
+import com.google.android.gms.tasks.Task
 import com.google.android.gms.wearable.PutDataRequest
 import com.google.android.gms.wearable.Wearable
 import java.io.File
 import java.io.IOException
+import java.util.concurrent.Executor
 import java.util.concurrent.Executors
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.asStateFlow
+
+internal val resultOutbox = ResultOutbox(Executors.newSingleThreadExecutor()) { app, request ->
+    Wearable.getDataClient(app).putDataItem(request)
+}
 
 /** The Data Layer owns delivery across disconnects. Stage locally only until it
  * accepts the item, in case Play services itself is temporarily unavailable. */
-internal object ResultOutbox {
-    private val worker = Executors.newSingleThreadExecutor()
+internal class ResultOutbox(
+    private val worker: Executor,
+    private val put: (Context, PutDataRequest) -> Task<*>
+) {
     private val pending = mutableSetOf<String>()
+    private val files = MutableStateFlow<Set<String>>(emptySet())
+    val staged = files.asStateFlow()
 
     fun submit(app: Context, workout: Workout) {
         if (workout.demo || !workout.ended) return
@@ -48,10 +60,19 @@ internal object ResultOutbox {
     private fun send(app: Context, file: AtomicFile, bytes: ByteArray) {
         val id = file.baseFile.name
         if (!pending.add(id)) return
+        if (file.baseFile.exists()) files.value += id
         val request = PutDataRequest.create(RESULTS + id).setData(bytes).setUrgent()
-        Wearable.getDataClient(app).putDataItem(request).addOnCompleteListener(worker) {
+        val task = try { put(app, request) } catch (_: IllegalStateException) {
+            // Play services may still be starting. Keep the file eligible for retry.
             pending.remove(id)
-            if (it.isSuccessful) file.delete()
+            return
+        }
+        task.addOnCompleteListener(worker) {
+            pending.remove(id)
+            if (it.isSuccessful) {
+                file.delete()
+                files.value -= id
+            }
         }
     }
 }

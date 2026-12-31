@@ -43,7 +43,8 @@ import xyz.draumaz.workout.shared.R as SharedR
 class MainActivity : ComponentActivity() {
     private var granted by mutableStateOf(false)
     private var connection by mutableIntStateOf(R.string.checking)
-    private var pending by mutableIntStateOf(0)
+    private var queued by mutableStateOf(emptySet<String>())
+    private var resultRequest = 0
     private var activity by mutableStateOf(false)
     private var heart by mutableStateOf(false)
     private var background by mutableStateOf(false)
@@ -88,9 +89,10 @@ class MainActivity : ComponentActivity() {
 
     private fun checkResults() {
         if (!available) return
+        val request = ++resultRequest
         Wearable.getDataClient(this).getDataItems(results, DataClient.FILTER_PREFIX).addOnSuccessListener { items ->
             try {
-                pending = items.count
+                if (request == resultRequest) queued = items.mapNotNullTo(mutableSetOf()) { it.uri.lastPathSegment }
             } finally {
                 items.release()
             }
@@ -106,6 +108,7 @@ class MainActivity : ComponentActivity() {
     }
 
     override fun onStop() {
+        resultRequest++
         if (available) {
             Wearable.getCapabilityClient(this).removeListener(link, PHONE_CAPABILITY)
             Wearable.getDataClient(this).removeListener(changes)
@@ -120,7 +123,7 @@ class MainActivity : ComponentActivity() {
         refreshNotificationAccess()
         checkPhone()
         checkResults()
-        ResultOutbox.retry(applicationContext)
+        resultOutbox.retry(applicationContext)
     }
 
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -131,6 +134,9 @@ class MainActivity : ComponentActivity() {
                     var more by rememberSaveable { mutableStateOf(false) }
                     BackHandler(enabled = more) { more = false }
                     val workout by Mirror.current.collectAsStateWithLifecycle()
+                    val staged by resultOutbox.staged.collectAsStateWithLifecycle()
+                    // A result can exist in both places while the Data Layer accepts it.
+                    val pending = remember(queued, staged) { (queued + staged).size }
                     val status by Mirror.status.collectAsStateWithLifecycle()
                     val reading by FitbitAccessibility.connected.collectAsStateWithLifecycle()
                     LaunchedEffect(status) { refreshNotificationAccess() }
@@ -198,7 +204,7 @@ class MainActivity : ComponentActivity() {
                                             connection = R.string.checking
                                             checkPhone()
                                             checkResults()
-                                            ResultOutbox.retry(applicationContext)
+                                            resultOutbox.retry(applicationContext)
                                         }) { Text(stringResource(R.string.check_again)) }
                                     }
                                     if (BuildConfig.DEBUG && (reading || granted) && workout?.demo != false) item {
