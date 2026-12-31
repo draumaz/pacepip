@@ -27,7 +27,9 @@ object Phone {
     val workout = MutableStateFlow<Workout?>(null)
     val pending = MutableStateFlow<Command?>(null)
     val error = MutableStateFlow<String?>(null)
-    val status = MutableStateFlow("Checking connection…")
+    const val CHECKING = "Checking connection…"
+    const val WAITING = "Waiting for the watch app…"
+    val status = MutableStateFlow(CHECKING)
     private var source: String? = null
     private var latest = 0L
     private var finishedId: String? = null
@@ -36,7 +38,7 @@ object Phone {
     fun query(context: Context) {
         val app = context.applicationContext
         Wearable.getNodeClient(app).connectedNodes.addOnSuccessListener {
-            status.value = if (it.isEmpty()) "No watch connected" else "Waiting for the watch app…"
+            status.value = if (it.isEmpty()) "No watch connected" else WAITING
             it.forEach { node -> Wearable.getMessageClient(app).sendMessage(node.id, QUERY, byteArrayOf()) }
         }.addOnFailureListener { status.value = "Watch unreachable" }
         workout.value?.let { if (!it.ended && !it.stale(System.currentTimeMillis())) app.notifyWorkout(it) }
