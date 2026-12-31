@@ -3,6 +3,13 @@ package xyz.draumaz.workout
 import android.app.*
 import android.content.Context
 import android.content.Intent
+import androidx.core.graphics.createBitmap
+import androidx.core.graphics.withScale
+import android.graphics.Canvas
+import android.graphics.Paint
+import android.graphics.drawable.Icon
+import androidx.compose.material3.MaterialShapes
+import androidx.graphics.shapes.toPath
 import android.os.Build
 import android.os.Handler
 import android.os.Looper
@@ -132,6 +139,32 @@ private fun workoutIcon(type: String) = when (type.trim().lowercase()) {
     else -> R.drawable.ic_timer
 }
 
+// MetricStyle owns its icon slot. Standard cards can display a themed activity badge.
+@OptIn(androidx.compose.material3.ExperimentalMaterial3ExpressiveApi::class, androidx.compose.material3.ExperimentalMaterial3Api::class)
+private object WorkoutBadge {
+    private data class Key(@DrawableRes val icon: Int, val background: Int, val foreground: Int)
+    private var last: Pair<Key, Icon>? = null
+
+    fun get(context: Context, @DrawableRes icon: Int): Icon {
+        val dark = context.resources.configuration.isNightModeActive
+        val key = Key(icon,
+            context.getColor(if (dark) android.R.color.system_primary_container_dark else android.R.color.system_primary_container_light),
+            context.getColor(if (dark) android.R.color.system_on_primary_container_dark else android.R.color.system_on_primary_container_light))
+        last?.let { if (it.first == key) return it.second }
+        val bitmap = createBitmap(144, 144)
+        val canvas = Canvas(bitmap)
+        canvas.withScale(144f, 144f) {
+            drawPath(MaterialShapes.Cookie12Sided.toPath(), Paint(Paint.ANTI_ALIAS_FLAG).apply { color = key.background })
+        }
+        context.getDrawable(icon)?.mutate()?.apply {
+            setTint(key.foreground)
+            setBounds(30, 30, 114, 114)
+            draw(canvas)
+        }
+        return Icon.createWithBitmap(bitmap).also { last = key to it }
+    }
+}
+
 internal fun Context.notifyWorkout(w: Workout, preview: Boolean = false) {
     val manager = getSystemService(NotificationManager::class.java)
     if (!manager.areNotificationsEnabled()) return
@@ -153,14 +186,20 @@ internal fun Context.notifyWorkout(w: Workout, preview: Boolean = false) {
     if (w.ended) target.identifier = "results-" + w.id
     val flags = PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT
     val tap = PendingIntent.getActivity(this, id, target, flags)
+    val accent = getColor(if (resources.configuration.isNightModeActive)
+        android.R.color.system_primary_dark else android.R.color.system_primary_light)
+    val activityIcon = workoutIcon(w.type)
+    val showMetrics = Build.VERSION.SDK_INT >= 37 && metrics.isNotEmpty() && !w.paused && !w.ended
     val builder = Notification.Builder(this, channel)
-        .setSmallIcon(workoutIcon(w.type))
+        .setColor(accent)
+        .setSmallIcon(activityIcon)
         .addExtras(android.os.Bundle().apply { putString(SESSION, w.id) })
         .setContentTitle(title)
         .setContentText(if (w.paused) time?.let(::duration) else null)
         .setContentIntent(tap)
         .setOnlyAlertOnce(true).setLocalOnly(true)
         .setVisibility(Notification.VISIBILITY_PRIVATE)
+    if (!showMetrics) builder.setLargeIcon(WorkoutBadge.get(this, activityIcon))
     if (w.ended) {
         // Android 14 keeps the old timeout alarm when a notification is updated in place.
         // Give results their own per-session key so neither expiry nor Done can affect another session.
@@ -181,7 +220,7 @@ internal fun Context.notifyWorkout(w: Workout, preview: Boolean = false) {
         if (w.paused) builder.setShortCriticalText("Paused")
     }
     builder.setPublicVersion(builder.build().clone())
-    if (Build.VERSION.SDK_INT >= 37 && metrics.isNotEmpty() && !w.paused) {
+    if (Build.VERSION.SDK_INT >= 37 && showMetrics) {
         applyMetrics(builder, metrics)
     } else {
         val summary = metrics.map { it.value + " " + it.unit }
@@ -194,7 +233,19 @@ internal fun Context.notifyWorkout(w: Workout, preview: Boolean = false) {
 @RequiresApi(37)
 private fun applyMetrics(builder: Notification.Builder, metrics: List<Reading>) {
     val style = Notification.MetricStyle()
-    metrics.forEach { style.addMetric(Notification.Metric(Notification.Metric.FixedText(it.value, it.unit), it.name)) }
+    metrics.forEachIndexed { index, reading ->
+        // INFO adds emphasis without implying a health warning or a safe heart-rate zone.
+        val emphasis = if (index == 0 && reading.value != "—") Notification.SEMANTIC_STYLE_INFO
+            else Notification.SEMANTIC_STYLE_UNSPECIFIED
+        val label = when (reading.name) {
+            "Heart rate" -> "♥︎ Heart rate"
+            "Distance" -> "↔︎ Distance"
+            "Energy" -> "⚡︎ Energy"
+            else -> reading.name
+        }
+        val value = Notification.Metric.FixedText(reading.value, reading.unit)
+        style.addMetric(Notification.Metric(value, label, emphasis))
+    }
     style.setCriticalMetric(Notification.MetricStyle.METRIC_INDEX_NONE)
     builder.setStyle(style)
 }

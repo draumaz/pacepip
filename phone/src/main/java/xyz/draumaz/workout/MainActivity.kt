@@ -2,7 +2,6 @@
 package xyz.draumaz.workout
 
 import android.Manifest
-import xyz.draumaz.workout.shared.R.string.app_name
 import android.app.NotificationManager
 import android.content.Intent
 import android.os.Build
@@ -29,6 +28,16 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalUriHandler
+import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.LinkAnnotation
+import androidx.compose.ui.text.SpanStyle
+import androidx.compose.ui.text.TextLinkStyles
+import androidx.compose.ui.text.buildAnnotatedString
+import androidx.compose.ui.text.withLink
+import androidx.compose.ui.text.style.TextAlign
+import xyz.draumaz.workout.shared.R as SharedR
 import androidx.compose.ui.text.ExperimentalTextApi
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.*
@@ -78,7 +87,7 @@ class MainActivity : ComponentActivity() {
                 Surface(Modifier.fillMaxSize(), color = colors.surface) {
                     Column(Modifier.safeDrawingPadding().verticalScroll(rememberScrollState())
                         .padding(horizontal = 20.dp, vertical = 32.dp)) {
-                        Text(getString(app_name), style = displayStyle, fontSize = 44.sp)
+                        Text(getString(SharedR.string.app_name), style = displayStyle, fontSize = 44.sp)
                         Spacer(Modifier.height(24.dp))
                         Surface(shape = RoundedCornerShape(40.dp), color = colors.primaryContainer) {
                             Column(Modifier.fillMaxWidth().padding(24.dp)) {
@@ -125,11 +134,56 @@ class MainActivity : ComponentActivity() {
                                     .putExtra(Settings.EXTRA_APP_PACKAGE, packageName))
                             }
                         }
-                        Text("On your watch, open ${getString(app_name)} and allow notification access. Only Fitbit workout details are mirrored.",
+                        Text("On your watch, open ${getString(SharedR.string.app_name)} and allow notification access. Only Fitbit workout details are mirrored.",
                             Modifier.padding(14.dp), color = colors.onSurfaceVariant, style = MaterialTheme.typography.bodyMedium)
+                        PacepipFooter()
                     }
                 }
             }
+        }
+    }
+}
+
+@Composable
+private fun PacepipFooter() {
+    val primary = colors.primary
+    val uriHandler = LocalUriHandler.current
+    val context = LocalContext.current
+    fun open(url: String) {
+        runCatching { uriHandler.openUri(url) }.onFailure {
+            android.widget.Toast.makeText(context, "No browser available", android.widget.Toast.LENGTH_SHORT).show()
+        }
+    }
+    Column(Modifier.fillMaxWidth().padding(top = 24.dp, bottom = 12.dp),
+        horizontalAlignment = Alignment.CenterHorizontally) {
+        Image(painterResource(SharedR.drawable.pip), contentDescription = null,
+            modifier = Modifier.size(84.dp).clip(CircleShape)
+                .background(androidx.compose.ui.res.colorResource(SharedR.color.pip_background))
+                .wrapContentSize(unbounded = true).size(126.dp))
+        Spacer(Modifier.height(10.dp))
+        Text(stringResource(SharedR.string.app_name), style = MaterialTheme.typography.titleMediumEmphasized)
+        Text("Live Fitbit workouts on your phone", style = MaterialTheme.typography.bodySmall,
+            color = colors.onSurfaceVariant, textAlign = TextAlign.Center)
+        Spacer(Modifier.height(6.dp))
+        Text(buildAnnotatedString {
+            append("Version ${BuildConfig.VERSION_NAME} · by ")
+            withLink(LinkAnnotation.Clickable("draumaz",
+                TextLinkStyles(SpanStyle(color = primary, fontWeight = FontWeight.SemiBold)),
+                linkInteractionListener = { open("https://github.com/draumaz") })) {
+                append("draumaz")
+            }
+        }, style = MaterialTheme.typography.labelMedium, color = colors.onSurfaceVariant)
+        Spacer(Modifier.height(8.dp))
+        TextButton(onClick = { open("https://github.com/draumaz/pacepip") }, shapes = ButtonDefaults.shapes()) {
+            Icon(Icons.Rounded.Code, null, Modifier.size(ButtonDefaults.IconSize))
+            Spacer(Modifier.width(ButtonDefaults.IconSpacing))
+            Text("Source on GitHub")
+        }
+        Spacer(Modifier.height(4.dp))
+        FilledTonalButton(onClick = { open("https://ko-fi.com/draumaz") }, shapes = ButtonDefaults.shapes()) {
+            Icon(Icons.Rounded.Favorite, null, Modifier.size(ButtonDefaults.IconSize))
+            Spacer(Modifier.width(ButtonDefaults.IconSpacing))
+            Text("Support on Ko-fi")
         }
     }
 }
