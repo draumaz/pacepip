@@ -2,6 +2,7 @@
 package xyz.draumaz.workout
 
 import android.Manifest
+import xyz.draumaz.workout.shared.R.string.app_name
 import android.app.NotificationManager
 import android.content.Intent
 import android.os.Build
@@ -77,7 +78,7 @@ class MainActivity : ComponentActivity() {
                 Surface(Modifier.fillMaxSize(), color = colors.surface) {
                     Column(Modifier.safeDrawingPadding().verticalScroll(rememberScrollState())
                         .padding(horizontal = 20.dp, vertical = 32.dp)) {
-                        Text("Workout", style = displayStyle, fontSize = 44.sp)
+                        Text(getString(app_name), style = displayStyle, fontSize = 44.sp)
                         Spacer(Modifier.height(24.dp))
                         Surface(shape = RoundedCornerShape(40.dp), color = colors.primaryContainer) {
                             Column(Modifier.fillMaxWidth().padding(24.dp)) {
@@ -124,7 +125,7 @@ class MainActivity : ComponentActivity() {
                                     .putExtra(Settings.EXTRA_APP_PACKAGE, packageName))
                             }
                         }
-                        Text("On your watch, open Workout and allow notification access. Only Fitbit workout details are mirrored.",
+                        Text("On your watch, open ${getString(app_name)} and allow notification access. Only Fitbit workout details are mirrored.",
                             Modifier.padding(14.dp), color = colors.onSurfaceVariant, style = MaterialTheme.typography.bodyMedium)
                     }
                 }

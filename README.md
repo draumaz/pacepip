@@ -1,6 +1,8 @@
-# Workout Mirror
+<img src="docs/pacepip.svg" alt="Pip, a small bird with a heart-shaped wing" width="104">
 
-Workout Mirror brings an Apple Fitness–style live workout experience to Pixel phones and Pixel Watches. Start a workout in Fitbit on your watch and a Live Update appears on your phone. Tap it to open a full-screen Material 3 Expressive dashboard with a live timer, heart rate, calories, Active Zone Minutes and other metrics available for your workout. Swipe between the overview and individual readings, with animated page indicators inspired by Pixel Launcher.
+# Pacepip · Live Workouts
+
+Start a Fitbit workout on your Pixel Watch and Pacepip shows a Live Update on your Pixel phone. Tap it to open a full-screen Material 3 Expressive dashboard with a live timer, heart rate, calories, Active Zone Minutes and other metrics available for your workout. Swipe between the overview and individual readings, with animated page indicators inspired by Pixel Launcher.
 
 On the watch, an optional Wear OS accessibility service reads visible workout metrics directly from Fitbit, even in ambient mode. A notification listener tracks workout state and elapsed time, while passive Health Services readings provide a fallback. To conserve battery, the app groups frequent screen updates and sends readings over the Wear OS Data Layer more often while the dashboard is open. It keeps cumulative totals when you switch pages. No Google OAuth, duplicate workout recording, screenshots, additional sensor sampling or root access are required.
 
@@ -29,8 +31,8 @@ adb -s "$WATCH" install -r wear/build/outputs/apk/debug/wear-debug.apk
 
 Set PHONE and WATCH to the serials of the intended Pixel devices first. Both apps must share an application ID and signing key. Debug builds use xyz.draumaz.workout.debug.
 
-1. On the phone, open Workout and enable notifications and Live Updates. Preview workout is a self-contained demo that never sends watch commands.
-2. Open Workout on the watch. Notification access is broad. Only enable it if you're comfortable with the app receiving system notification events. The listener filters by package before reading content. Tap **Set up** if available. If your watch lacks a notification access settings screen, tap **ADB command**. With only the watch connected to ADB, enter the displayed command on your computer as one line. If multiple devices are connected, insert `-s "$WATCH"` after `adb`. The watch displays the command for the installed build. The examples below use the debug build.
+1. On the phone, open Pacepip and enable notifications and Live Updates. Preview workout is a self-contained demo that never sends watch commands.
+2. Open Pacepip on the watch. Notification access is broad. Only enable it if you're comfortable with the app receiving system notification events. The listener filters by package before reading content. Tap **Set up** if available. If your watch lacks a notification access settings screen, tap **ADB command**. With only the watch connected to ADB, enter the displayed command on your computer as one line. If multiple devices are connected, insert `-s "$WATCH"` after `adb`. The watch displays the command for the installed build. The examples below use the debug build.
 3. In debug builds, tap **Start demo** on the watch. Verify the phone timer, notification tap, pause, resume and end confirmation. End the demo before starting a Fitbit workout.
 
 ```sh
@@ -54,7 +56,7 @@ adb -s "$PHONE" shell am broadcast -n xyz.draumaz.workout.debug/xyz.draumaz.work
 
 ## Optional Fitbit screen readings
 
-On the watch, enable notification access first. Open Workout → Accessibility and enable **Workout** in the watch accessibility settings. Return to the Fitbit exercise screen. To opt out, turn off Workout in the same settings.
+On the watch, enable notification access first. Open Pacepip → Accessibility and enable **Pacepip** in the watch accessibility settings. Return to the Fitbit exercise screen. To opt out, turn off Pacepip in the same settings.
 
 During an active Fitbit exercise the service reads visible labels from `com.fitbit.FitbitMobile`. It uses English and Russian descriptions, nearby labels and units. Metrics depend on the workout and page. Heart rate, calories, Active Zone Minutes, distance, steps, pace, speed, cadence, elevation gain, laps and floors have parsers. Distances and speeds display in metric units. Active Zone Minutes come directly from Fitbit. The notification stopwatch remains the time source.
 
@@ -70,7 +72,7 @@ A second page exposed a recognizable pulse without calories or zone minutes. Vis
 
 ## Optional passive readings
 
-Open Workout on the watch and scroll down after enabling notification access. **Motion & energy** requests activity recognition for estimated steps, distance and calories. **Heart rate** and the separate **Allow background** step let Wear Health Services deliver heart rate while Fitbit is in front. Grant only the sources you want. Use **App settings** to review or revoke access. Without either source the original Fitbit notification mirror still works.
+Open Pacepip on the watch and scroll down after enabling notification access. **Motion & energy** requests activity recognition for estimated steps, distance and calories. **Heart rate** and the separate **Allow background** step let Wear Health Services deliver heart rate while Fitbit is in front. Grant only the sources you want. Use **App settings** to review or revoke access. Without either source the original Fitbit notification mirror still works.
 
 The watch checks passive capabilities at runtime and subscribes only during a detected, unpaused Fitbit workout. Demos never subscribe. The watch does not start another exercise, turn on GPS, request a wake lock or force sensor flushes. Fitbit readings have priority while fresh. Health Services may batch samples for longer than the 25-second display window, particularly in ambient mode. A heartbeat never refreshes the age of a measurement. Supported metrics have reserved slots. A dash indicates no current reading. After 25 seconds heart rate clears, while cumulative estimates retain their original timestamp and show their age until the next batch or the end of the session.
 

@@ -1,6 +1,7 @@
 package xyz.draumaz.workout
 
 import android.Manifest
+import xyz.draumaz.workout.shared.R.string.app_name
 import android.app.NotificationManager
 import androidx.core.net.toUri
 import android.content.ComponentName
@@ -75,7 +76,7 @@ class MainActivity : ComponentActivity() {
                 Column(Modifier.fillMaxSize().background(Color.Black).verticalScroll(rememberScrollState())
                     .padding(horizontal = 24.dp, vertical = 32.dp),
                     horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                    Text(if (workout?.demo == true) "Demo" else workout?.type ?: "Workout",
+                    Text(if (workout?.demo == true) "Demo" else workout?.type ?: getString(app_name),
                         color = Color(0xFFBEF679), fontSize = 22.sp)
                     workout?.time(now)?.let { Text(duration(it), fontSize = 24.sp) }
                     Text(status, textAlign = TextAlign.Center)
@@ -153,7 +154,7 @@ class MainActivity : ComponentActivity() {
                 Text(command, Modifier.fillMaxWidth()
                     .background(MaterialTheme.colorScheme.surfaceContainer, MaterialTheme.shapes.medium)
                     .padding(8.dp), fontFamily = FontFamily.Monospace, fontSize = 12.sp, lineHeight = 16.sp)
-                Text("This lets Workout read watch notifications to detect Fitbit workouts.",
+                Text("This lets ${getString(app_name)} read watch notifications to detect Fitbit workouts.",
                     fontSize = 12.sp, textAlign = TextAlign.Center)
                 Button(onClick = {
                     refreshNotificationAccess()
