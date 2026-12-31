@@ -58,8 +58,14 @@ class PulseTrace {
             clear()
             session = workout.id
         }
-        if (workout.paused || workout.ended) return
         val time = workout.elapsed ?: return
+        // A confirmed Fitbit duration can rewind a locally projected timer after
+        // a missed pause. Future points would otherwise block new samples and
+        // reappear as the corrected timer catches up.
+        while (points.isNotEmpty() && points.last().second * 1000L > time) {
+            points.removeAt(points.lastIndex)
+        }
+        if (workout.paused || workout.ended) return
         val point = workout.freshPulse() ?: return
         if (point.at <= sampledAt) return
         sampledAt = point.at

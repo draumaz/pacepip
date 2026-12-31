@@ -57,4 +57,17 @@ class PulseTest {
         assertEquals(final, Workout.decode(final.encode()))
         assertTrue(final.encode().size < 2048)
     }
+
+    @Test fun correctedTimerDiscardsFuturePointsAndKeepsRecordingImmediately() {
+        val trace = PulseTrace()
+        val start = Workout(type = "Aerobics", at = 1000, bpm = 95, elapsed = 1000)
+        trace.record(start)
+        // A missed pause briefly pushed the locally projected clock a minute ahead.
+        trace.record(start.copy(at = 70000, sampled = 70000, elapsed = 70000, bpm = 160))
+        val corrected = start.copy(at = 71000, sampled = 71000, elapsed = 11000, bpm = 112)
+        trace.record(corrected)
+        val expected = listOf(PulsePoint(1, 95), PulsePoint(11, 112))
+        assertEquals(expected, trace.attach(corrected).trace)
+        assertEquals(expected, trace.attach(corrected.copy(elapsed = 72000)).trace)
+    }
 }

@@ -172,9 +172,7 @@ data class Workout(
 data class Command(val session: String, val action: Action, val at: Long, val token: String = UUID.randomUUID().toString()) {
     fun encode() = "$session $action $at $token".toByteArray()
     companion object {
-        fun decode(bytes: ByteArray) = decode(bytes, includeTrace = true)
-        fun decodeSummary(bytes: ByteArray) = decode(bytes, includeTrace = false)
-        private fun decode(bytes: ByteArray, includeTrace: Boolean) = runCatching {
+        fun decode(bytes: ByteArray) = runCatching {
             val (session, action, at, token) = bytes.decodeToString().split(" ")
             Command(session, Action.valueOf(action), at.toLong(), token)
         }.getOrNull()
