@@ -17,20 +17,24 @@ import kotlinx.coroutines.flow.MutableStateFlow
 
 object Mirror {
     val current = MutableStateFlow<Workout?>(null)
-    val status = MutableStateFlow("Waiting for notification access")
+    val status = MutableStateFlow("Enable Accessibility on the watch")
     val handler = Handler(Looper.getMainLooper())
-    var listener: FitbitListener? = null
+    var session: WatchSession? = null
+        private set
+    fun connect(context: Context): WatchSession =
+        session ?: WatchSession(context.applicationContext).also { session = it }
+
     var actions = emptyMap<Action, PendingIntent>()
     private var lastCommand = 0L
 
     fun publish(workout: Workout) {
         val previous = current.value
         current.value = workout.takeUnless { it.ended }
-        listener?.changed(previous, workout)
+        session?.changed(previous, workout)
     }
 
     fun toggleDemo() {
-        if (!BuildConfig.DEBUG || listener == null) return
+        if (!BuildConfig.DEBUG || session == null) return
         val old = current.value
         if (old == null) publish(Workout.demo(System.currentTimeMillis()))
         else if (old.demo) publish(old.copy(ended = true, at = System.currentTimeMillis()))
@@ -39,8 +43,9 @@ object Mirror {
     fun command(cmd: Command): Boolean {
         val old = current.value ?: return false
         val now = System.currentTimeMillis()
-        if (!old.allows(cmd, now) || cmd.at <= lastCommand || listener == null) return false
+        if (!old.allows(cmd, now) || cmd.at <= lastCommand || session == null) return false
         lastCommand = cmd.at
+        if (cmd.action == Action.STOP_MIRROR) return session?.stopMirroring() == true
         if (old.demo) publish(old.simulate(now, cmd.action))
         else {
             val target = actions[cmd.action] ?: return false
@@ -58,11 +63,11 @@ class Bridge : WearableListenerService() {
                 QUERY -> {
                     val client = Wearable.getMessageClient(app)
                     client.sendMessage(event.sourceNodeId, STATUS, Mirror.status.value.toByteArray())
-                    Mirror.listener?.snapshot()?.let { client.sendMessage(event.sourceNodeId, STATE, it.encode()) }
+                    Mirror.session?.snapshot()?.let { client.sendMessage(event.sourceNodeId, STATE, it.encode()) }
                 }
                 VIEWING -> {
                     if (event.data.decodeToString() == Mirror.current.value?.id)
-                        Mirror.listener?.viewing(event.sourceNodeId)
+                        Mirror.session?.viewing(event.sourceNodeId)
                 }
                 COMMAND -> {
                     val cmd = Command.decode(event.data) ?: return@post
@@ -77,17 +82,66 @@ class Bridge : WearableListenerService() {
 
 private const val HEARTBEAT_MS = 10_000L
 
-class FitbitListener : NotificationListenerService() {
+// Both bound services share a single session, clock and transport on the main thread.
+class WatchSession(private val applicationContext: Context) {
+    private var notifications: FitbitListener? = null
     private var key: String? = null
     private val health by lazy { WatchHealth(applicationContext, ::samplesChanged) }
     private val native = FitbitSamples()
     private val workoutClock = WorkoutClock()
     private var fitbitSource = false
+    private var screen = FitbitScreen()
+    private var lastVisible = 0L
+    val needsScreen get() = key == null && Mirror.current.value?.demo != true
 
-    fun acceptsMetrics() = fitbitSource && Mirror.current.value?.let { !it.demo && !it.paused } == true
+    fun updateStatus() {
+        Mirror.status.value = when {
+            Mirror.current.value != null -> "Mirroring workout"
+            FitbitAccessibility.connected.value || notifications != null -> "Ready for Fitbit"
+            else -> "Enable Accessibility on the watch"
+        }
+    }
 
-    fun metrics(values: Map<FitbitField, Int>) {
-        if (acceptsMetrics() && native.update(values, System.currentTimeMillis())) samplesChanged()
+    fun screenRead(id: Int, workoutPage: Boolean, mainPage: Boolean, labels: List<String>,
+                   fields: Map<FitbitField, Int>, interactive: Boolean) {
+        val old = Mirror.current.value
+        if (old?.demo == true) return
+        val now = System.currentTimeMillis()
+        val clock = SystemClock.elapsedRealtime()
+        if (needsScreen) {
+            val change = screen.observe(id, workoutPage, mainPage, labels, fields.keys,
+                interactive, clock, old != null)
+            if (change?.finished == true) {
+                finish()
+                return
+            }
+            if (workoutPage && (fields.isNotEmpty() || change != null)) lastVisible = clock
+            if (change != null && (old == null || change.paused != old.paused || change.elapsed != null)) {
+                val base = old ?: Workout(type = change.type ?: "Workout", at = now)
+                val next = workoutClock.observe(base.copy(at = now, paused = change.paused ?: base.paused,
+                    actions = setOf(Action.STOP_MIRROR)), clock, change.elapsed, null)
+                // Seed the first packet with the screen's metrics.
+                native.sync(next)
+                native.update(fields, now)
+                Mirror.publish(next)
+                return
+            }
+        }
+        if (workoutPage && (needsScreen || fitbitSource) && old?.paused == false &&
+            native.update(fields, now)) samplesChanged()
+    }
+
+    fun stopMirroring(): Boolean {
+        if (!needsScreen || Mirror.current.value == null) return false
+        screen.dismiss()
+        finish(manual = true)
+        return true
+    }
+
+    private fun finish(manual: Boolean = false) {
+        Mirror.actions = emptyMap()
+        snapshot()?.let { Mirror.publish(it.completed(it.at).copy(manualStop = manual)) }
+        updateStatus()
     }
 
     private fun enrich(workout: Workout) = native.attach(health.attach(workout))
@@ -106,6 +160,12 @@ class FitbitListener : NotificationListenerService() {
     private val heartbeat = Runnable {
         val current = Mirror.current.value ?: return@Runnable
         val now = System.currentTimeMillis()
+        // Stop spending power on a possibly abandoned session. Reopening Fitbit
+        // will resync the same clock. Silence is never a completion signal.
+        if (needsScreen && SystemClock.elapsedRealtime() - lastVisible > 300_000L) {
+            health.sync(null)
+            return@Runnable
+        }
         val next = if (current.demo) current.simulate(now)
             else workoutClock.snapshot(current, now, SystemClock.elapsedRealtime())
         Mirror.current.value = next
@@ -132,6 +192,7 @@ class FitbitListener : NotificationListenerService() {
     }
 
     fun changed(previous: Workout?, next: Workout) {
+        updateStatus()
         if (previous?.id != next.id || next.ended) viewingUntil = 0
         native.sync(next)
         if (next.ended || next.demo) FitbitAccessibility.service?.reset()
@@ -173,42 +234,48 @@ class FitbitListener : NotificationListenerService() {
         if (!workout.ended) Mirror.handler.postDelayed(heartbeat, if (workout.demo) 4_000L else HEARTBEAT_MS)
     }
 
-    override fun onListenerConnected() {
-        Mirror.listener = this
-        Mirror.status.value = "Listening for Fitbit"
-        activeNotifications?.forEach(::onNotificationPosted)
+    fun bind(service: FitbitListener) {
+        notifications = service
+        updateStatus()
     }
 
-    override fun onListenerDisconnected() {
-        cancelUpdates()
-        viewer = null
-        viewingUntil = 0
-        health.sync(null)
-        native.sync(null)
-        fitbitSource = false
-        FitbitAccessibility.service?.reset()
-        Mirror.listener = null
-        Mirror.current.value = null
-        Mirror.actions = emptyMap()
+    fun disconnect(service: FitbitListener? = null) {
+        if (service != null) {
+            if (notifications !== service) return
+            notifications = null
+            key = null
+            fitbitSource = false
+            Mirror.actions = emptyMap()
+            if (FitbitAccessibility.connected.value) {
+                lastVisible = SystemClock.elapsedRealtime()
+                snapshot()?.takeUnless { it.demo }?.let {
+                    Mirror.publish(it.copy(actions = setOf(Action.STOP_MIRROR)))
+                }
+                FitbitAccessibility.service?.requestScan()
+            }
+        } else {
+            screen = FitbitScreen()
+        }
+        if (key == null && !FitbitAccessibility.connected.value) {
+            cancelUpdates()
+            viewer = null
+            viewingUntil = 0
+            health.sync(null)
+            native.sync(null)
+            Mirror.current.value = null
+        }
+        updateStatus()
+    }
+
+    fun removed(service: FitbitListener, sbn: StatusBarNotification) {
+        if (service !== notifications || key != sbn.key) return
         key = null
-        Mirror.status.value = "Listener disconnected"
+        screen.dismiss()
+        finish()
     }
 
-    override fun onDestroy() {
-        if (Mirror.listener === this) onListenerDisconnected()
-        super.onDestroy()
-    }
-
-    override fun onNotificationRemoved(sbn: StatusBarNotification) {
-        if (key != sbn.key) return
-        key = null
-        Mirror.actions = emptyMap()
-        // Capture both metric caches before changed() clears them for the next session.
-        snapshot()?.let { Mirror.publish(it.completed(it.at)) }
-        Mirror.status.value = "Listening for Fitbit"
-    }
-
-    override fun onNotificationPosted(sbn: StatusBarNotification) {
+    fun posted(service: FitbitListener, sbn: StatusBarNotification) {
+        if (service !== notifications) return
         val pkg = sbn.packageName
         if (!(pkg == "com.fitbit" || pkg.startsWith("com.fitbit.") ||
                 pkg.startsWith("com.google.android.wearable.fitbit"))) return
@@ -232,17 +299,17 @@ class FitbitListener : NotificationListenerService() {
                 " count=" + n.actions.orEmpty().size + " fields=" + extras.keySet().sorted())
         if (!sbn.isOngoing && key != sbn.key) return
         if (kind == null && buttons.isEmpty() && key != sbn.key) return
-        if (!sbn.isOngoing && buttons.isEmpty()) return onNotificationRemoved(sbn)
+        if (!sbn.isOngoing && buttons.isEmpty()) return removed(service, sbn)
         if (key != null && key != sbn.key) return
         val now = System.currentTimeMillis()
-        val old = Mirror.current.value?.takeIf { key == sbn.key && !it.demo }
+        val old = Mirror.current.value?.takeIf { (key == null || key == sbn.key) && !it.demo }
         val base = old ?: Workout(type = kind ?: "Workout", at = now)
         val clock = SystemClock.elapsedRealtime()
         val status = runCatching { SerializationHelper.create(n)?.status }.getOrNull()
         val parts = status?.partNames.orEmpty().mapNotNull { status?.getPart(it) }
         val watchTimer = status?.getPart("elapsedTime") as? Status.StopwatchPart
             ?: parts.filterIsInstance<Status.StopwatchPart>().firstOrNull()
-        val statusText = status?.getText(this, clock)?.toString().orEmpty()
+        val statusText = status?.getText(applicationContext, clock)?.toString().orEmpty()
         val paused = watchTimer?.isPaused ?: (Action.RESUME in buttons ||
             Regex("""\b(paused|пауза|приостановлено)\b""", RegexOption.IGNORE_CASE).containsMatchIn("$text $statusText"))
         val activeTime = watchTimer?.let {
@@ -261,13 +328,12 @@ class FitbitListener : NotificationListenerService() {
         fitbitSource = pkg == FITBIT_PACKAGE
         key = sbn.key
         Mirror.actions = buttons
-        Mirror.status.value = "Fitbit connected"
         Mirror.publish(next)
     }
 
     @androidx.annotation.RequiresApi(37)
     private fun metricText(n: Notification): String {
-        val style = Notification.Builder.recoverBuilder(this, n).style as? Notification.MetricStyle ?: return ""
+        val style = Notification.Builder.recoverBuilder(applicationContext, n).style as? Notification.MetricStyle ?: return ""
         return style.metrics.joinToString(" ", prefix = " ") {
             when (val v = it.value) {
                 is Notification.Metric.FixedText -> v.value.toString() + " " + v.unit
@@ -276,5 +342,29 @@ class FitbitListener : NotificationListenerService() {
                 else -> ""
             }
         }
+    }
+}
+
+class FitbitListener : NotificationListenerService() {
+    override fun onListenerConnected() {
+        Mirror.connect(this).bind(this)
+        activeNotifications?.forEach(::onNotificationPosted)
+    }
+
+    override fun onListenerDisconnected() {
+        Mirror.session?.disconnect(this)
+    }
+
+    override fun onDestroy() {
+        onListenerDisconnected()
+        super.onDestroy()
+    }
+
+    override fun onNotificationRemoved(sbn: StatusBarNotification) {
+        Mirror.session?.removed(this, sbn)
+    }
+
+    override fun onNotificationPosted(sbn: StatusBarNotification) {
+        Mirror.session?.posted(this, sbn)
     }
 }

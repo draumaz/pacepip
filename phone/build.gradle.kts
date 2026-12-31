@@ -11,6 +11,7 @@ android {
         targetSdk = 37
         versionCode = 1
         versionName = "0.1"
+        testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }
     buildTypes {
         debug { applicationIdSuffix = ".debug" }
@@ -26,6 +27,8 @@ android {
     }
 }
 dependencies {
+    androidTestImplementation("androidx.test:runner:1.7.0")
+    androidTestImplementation("junit:junit:4.13.2")
     implementation(project(":shared"))
     implementation("androidx.fragment:fragment:1.9.2")
     implementation(platform("androidx.compose:compose-bom:2026.12.00"))

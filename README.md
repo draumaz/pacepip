@@ -12,7 +12,7 @@ Start a Fitbit workout on your Pixel Watch and follow it on your Android phone. 
 
 You’ll need a paired Pixel Watch with Fitbit and a phone running Android 14 or later. The status bar timer requires Android 16 or later. We’ve tested Pacepip on a Pixel Watch 2 and Pixel 9.
 
-Pacepip needs an app on each device. There’s no packaged GitHub release yet. To install it today, follow the [build and install guide](docs/development.md#build-and-install). Some watches also need a computer for a one-time permission step.
+Pacepip needs an app on each device. There’s no packaged GitHub release yet. To install it today, follow the [build and install guide](docs/development.md#build-and-install). Once installed, you can set up workout mirroring right on your watch without ADB.
 
 ### On your phone
 
@@ -22,34 +22,42 @@ Pacepip needs an app on each device. There’s no packaged GitHub release yet. T
 
 ### On your watch
 
-1. Open **Pacepip** and tap **Set up** to allow notification access. This permission covers all watch notifications. Pacepip filters for Fitbit to detect workouts and read the timer.
-2. To see Fitbit’s live readings, tap **Accessibility**, select **Pacepip** and turn it on. This optional permission lets Pacepip read the numbers on Fitbit’s workout screen.
-3. For backup readings, you can also allow **Motion & energy**, **Heart rate** and **Allow background**.
+1. Open **Pacepip** and tap **Accessibility**.
+2. Select **Pacepip** and turn it on. This lets Pacepip detect workouts and read the metrics visible in Fitbit.
+3. Open **Fitbit Exercise**, start a workout and leave the timer visible for a few seconds. Look for the live notification on your phone.
+
+That’s all you need. You can skip **More options**.
 
 <details>
-<summary>I see ADB command instead of Set up</summary>
+<summary>What’s in More options?</summary>
 
-Your watch doesn’t offer a notification access switch. Connect the watch to a computer using Android Debug Bridge (ADB). With only the watch connected to ADB, tap **ADB command** in Pacepip, enter the displayed command as one line in your computer’s terminal, then tap **Done** on the watch.
+**Notification access** helps Pacepip identify the workout, time pauses precisely and follow a workout when Fitbit is off screen. This permission covers all watch notifications. Pacepip filters for Fitbit. If the watch has no settings switch, this optional feature requires the [ADB command](docs/development.md#build-and-install).
 
-[See the setup commands for multiple devices](docs/development.md#build-and-install)
+**Motion & energy**, **Heart rate** and **Allow background** enable backup readings when Fitbit’s numbers aren’t visible.
 
 </details>
 
 ## During and after a workout
 
-Start and end your workout in **Fitbit Exercise** on your watch. Pacepip starts automatically. You can close the dashboard without stopping the workout.
+Pause, resume and finish in Fitbit on your watch. The timer keeps going in ambient mode. If readings stop updating, return to Fitbit’s workout screen. The title may say **Workout** when Fitbit doesn’t show the activity name.
 
-When you finish, tap **You completed a workout** to see your total time and final readings. **Back** keeps the notification for later. **Done** closes the results and dismisses it. Fitbit keeps your workout history.
+When you finish, tap **You completed a workout** to see your total time and final readings. **Done** dismisses the notification and keeps the saved result. If Pacepip missed the finish, choose **Stop mirroring** on the dashboard or watch to save the latest readings. This leaves Fitbit alone.
+
+## Workout history
+
+Open **Pacepip → Workout history** on your phone. Tap a workout to revisit its results, or use the trash button to delete your local copy. This never changes your Fitbit history.
+
+Pacepip saves the final summary when your phone receives it. Keep the devices connected through the end of your workout. Previews and older workouts from Fitbit aren’t imported. Clearing app data or uninstalling Pacepip removes your saved summaries.
 
 ## Quick fixes
 
-- **No notification?** Check that the devices are connected, phone notifications are on and Pacepip has notification access on the watch.
+- **No notification?** Check that the devices are connected, phone notifications are on and Pacepip is enabled in watch Accessibility. Wake the Fitbit timer page for a few seconds.
 - **Only a timer?** Check Accessibility on the watch, then bring Fitbit’s workout screen to the front. Swipe through its pages to refresh different readings. Available metrics vary by workout. Pacepip recognizes English and Russian labels.
 - **What does ≈ mean?** It marks a watch estimate. A dash means there’s no current reading.
 - **No pause or end button?** Use Fitbit on the watch. Phone controls appear only when Fitbit makes them available.
 
 ## Privacy
 
-Pacepip doesn’t need a separate sign-in, take screenshots or record a second workout. It sends readings through Wear OS, which may use Google’s servers when Bluetooth is unavailable. Pacepip has no server or workout history of its own.
+Pacepip doesn’t need a separate sign-in, take screenshots or record a second workout. It sends readings through Wear OS, which may use Google’s servers when Bluetooth is unavailable. Pacepip stores completed summaries privately on this phone and excludes them from Android backup. It has no server of its own.
 
 [Developer guide and testing notes](docs/development.md)

@@ -15,7 +15,7 @@ const val COMMAND = "/workout/v1/command"
 const val ACK = "/workout/v1/ack"
 const val STALE = 25_000L
 const val EXPIRY = 90_000L
-enum class Action { PAUSE, RESUME, END }
+enum class Action { PAUSE, RESUME, END, STOP_MIRROR }
 
 data class Workout(
     val id: String = UUID.randomUUID().toString(),
@@ -34,7 +34,8 @@ data class Workout(
     val passive: Map<Metric, WatchSample> = emptyMap(),
     val expected: Set<Metric> = emptySet(),
     val distanceElapsed: Long? = null,
-    val fitbit: Map<FitbitField, WatchSample> = emptyMap()
+    val fitbit: Map<FitbitField, WatchSample> = emptyMap(),
+    val manualStop: Boolean = false
 ) {
     fun stale(now: Long) = now - at > STALE
     fun time(now: Long) = elapsed?.plus(if (paused || ended) 0L else (now - at).coerceIn(0L, STALE))
@@ -56,7 +57,7 @@ data class Workout(
 
     fun allows(command: Command, now: Long) = !ended && !stale(now) && id == command.session &&
         now - command.at in -3000L..8000L && command.action in actions &&
-        (command.action == Action.END || paused == (command.action == Action.RESUME))
+        (command.action == Action.END || command.action == Action.STOP_MIRROR || paused == (command.action == Action.RESUME))
 
     fun simulate(now: Long, action: Action? = null): Workout {
         require(demo)
@@ -83,23 +84,24 @@ data class Workout(
             out.writeBoolean(ended)
             out.writeLong(sampled)
             // Optional suffix. Older readers stop at sampled.
-            if (passive.isNotEmpty() || expected.isNotEmpty() || distanceElapsed != null || fitbit.isNotEmpty()) {
+            if (passive.isNotEmpty() || expected.isNotEmpty() || distanceElapsed != null || fitbit.isNotEmpty() || manualStop) {
                 out.writeByte(passive.size)
                 passive.forEach { (kind, sample) ->
                     out.writeUTF(kind.name)
                     out.writeInt(sample.value)
                     out.writeLong(sample.at)
                 }
-                if (expected.isNotEmpty() || distanceElapsed != null || fitbit.isNotEmpty()) {
+                if (expected.isNotEmpty() || distanceElapsed != null || fitbit.isNotEmpty() || manualStop) {
                     out.writeUTF(expected.joinToString(",") { it.name })
                     out.writeLong(distanceElapsed ?: -1L)
-                    if (fitbit.isNotEmpty()) {
+                    if (fitbit.isNotEmpty() || manualStop) {
                         out.writeByte(fitbit.size)
                         fitbit.forEach { (field, point) ->
                             out.writeUTF(field.name)
                             out.writeInt(point.value)
                             out.writeLong(point.at)
                         }
+                        if (manualStop) out.writeBoolean(true)
                     }
                 }
             }
@@ -134,7 +136,7 @@ data class Workout(
                                 require(point.value >= 0)
                                 FitbitField.entries.find { field -> field.name == name }?.let { field -> put(field, point) }
                             }
-                        })
+                        }, manualStop = it.available() > 0 && it.readBoolean())
                 }
             }
         }.getOrNull()

@@ -1,6 +1,7 @@
 @file:OptIn(ExperimentalMaterial3ExpressiveApi::class, ExperimentalMaterial3Api::class, ExperimentalTextApi::class)
 package xyz.draumaz.workout
 
+import androidx.compose.animation.*
 import android.Manifest
 import android.app.NotificationManager
 import android.content.Intent
@@ -49,11 +50,11 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.repeatOnLifecycle
 import kotlinx.coroutines.delay
 
-private val flex = FontFamily(Font(R.font.google_sans_flex, variationSettings = FontVariation.Settings(
+internal val flex = FontFamily(Font(R.font.google_sans_flex, variationSettings = FontVariation.Settings(
     FontVariation.Setting("wdth", 116f), FontVariation.Setting("wght", 735f),
     FontVariation.Setting("ROND", 100f), FontVariation.Setting("opsz", 32f))))
-private val displayStyle = TextStyle(fontFamily = flex, letterSpacing = (-0.6).sp, fontFeatureSettings = "tnum")
-private val colors @Composable get() = MaterialTheme.colorScheme
+internal val displayStyle = TextStyle(fontFamily = flex, letterSpacing = (-0.6).sp, fontFeatureSettings = "tnum")
+internal val colors @Composable get() = MaterialTheme.colorScheme
 
 @Composable
 private fun Theme(content: @Composable () -> Unit) {
@@ -79,66 +80,91 @@ class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
+        setRecentsScreenshotEnabled(false)
         setContent {
             Theme {
-                val state by Phone.workout.collectAsStateWithLifecycle()
-                val current = state?.takeUnless { it.ended }
-                val status by Phone.status.collectAsStateWithLifecycle()
-                Surface(Modifier.fillMaxSize(), color = colors.surface) {
-                    Column(Modifier.safeDrawingPadding().verticalScroll(rememberScrollState())
-                        .padding(horizontal = 20.dp, vertical = 32.dp)) {
-                        Text(getString(SharedR.string.app_name), style = displayStyle, fontSize = 44.sp)
-                        Spacer(Modifier.height(24.dp))
-                        Surface(shape = RoundedCornerShape(40.dp), color = colors.primaryContainer) {
-                            Column(Modifier.fillMaxWidth().padding(24.dp)) {
-                                Icon(Icons.AutoMirrored.Rounded.DirectionsRun, null, Modifier.size(42.dp))
-                                Spacer(Modifier.height(22.dp))
-                                Text(current?.let { if (it.demo) "Demo workout" else it.type } ?: "Ready to go",
-                                    style = displayStyle, fontSize = 27.sp)
-                                Spacer(Modifier.height(8.dp))
-                                Text(if (current == null) "Start a workout in Fitbit on your watch to see it here."
-                                    else "Open your live workout to see the latest readings.")
-                                Spacer(Modifier.height(20.dp))
-                                Button(onClick = {
-                                    startActivity(Intent(this@MainActivity, Dashboard::class.java)
-                                        .putExtra("preview", current == null))
-                                }, modifier = Modifier.heightIn(min = 52.dp)) {
-                                    Text(if (current == null) "Preview workout" else "View workout", fontFamily = flex)
-                                }
-                            }
+                var history by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf(false) }
+                val scroll = rememberScrollState()
+                val motion = MaterialTheme.motionScheme
+                AnimatedContent(history, Modifier.fillMaxSize().background(colors.surface), transitionSpec = {
+                    val direction = if (targetState) 1 else -1
+                    (slideInHorizontally(motion.defaultSpatialSpec()) { direction * it / 6 } +
+                        scaleIn(motion.defaultSpatialSpec(), 0.97f) + fadeIn(motion.defaultEffectsSpec())) togetherWith
+                        (slideOutHorizontally(motion.defaultSpatialSpec()) { -direction * it / 6 } +
+                            fadeOut(motion.fastEffectsSpec()))
+                }, label = "History navigation") { showHistory ->
+                    if (showHistory) WorkoutHistory { history = false }
+                    else Home(scroll) { history = true }
+                }
+            }
+        }
+    }
+
+    @Composable
+    private fun Home(scroll: ScrollState, openHistory: () -> Unit) {
+        val state by Phone.workout.collectAsStateWithLifecycle()
+        val current = state?.takeUnless { it.ended }
+        val status by Phone.status.collectAsStateWithLifecycle()
+        Surface(Modifier.fillMaxSize(), color = colors.surface) {
+            Column(Modifier.safeDrawingPadding().verticalScroll(scroll)
+                .padding(horizontal = 20.dp, vertical = 32.dp)) {
+                Text(getString(SharedR.string.app_name), style = displayStyle, fontSize = 44.sp)
+                Spacer(Modifier.height(24.dp))
+                Surface(shape = RoundedCornerShape(40.dp), color = colors.primaryContainer) {
+                    Column(Modifier.fillMaxWidth().padding(24.dp)) {
+                        Icon(Icons.AutoMirrored.Rounded.DirectionsRun, null, Modifier.size(42.dp))
+                        Spacer(Modifier.height(22.dp))
+                        Text(current?.let { if (it.demo) "Demo workout" else it.type } ?: "Ready to go",
+                            style = displayStyle, fontSize = 27.sp)
+                        Spacer(Modifier.height(8.dp))
+                        Text(if (current == null) "Start a workout in Fitbit on your watch to see it here."
+                            else "Open your live workout to see the latest readings.")
+                        Spacer(Modifier.height(20.dp))
+                        Button(onClick = {
+                            startActivity(Intent(this@MainActivity, Dashboard::class.java)
+                                .putExtra("preview", current == null))
+                        }, modifier = Modifier.heightIn(min = 52.dp)) {
+                            Text(if (current == null) "Preview workout" else "View workout", fontFamily = flex)
                         }
-                        Spacer(Modifier.height(28.dp))
-                        Text("Setup", style = displayStyle, fontSize = 22.sp, modifier = Modifier.padding(start = 12.dp, bottom = 12.dp))
-                        Setup(Icons.Rounded.Watch, "Watch", status, true) {
-                            refresh()
-                        }
-                        Setup(Icons.Rounded.Notifications, "Notifications", if (allowed) "On" else "Allow workout updates") {
-                            if (!allowed && !shouldShowRequestPermissionRationale(Manifest.permission.POST_NOTIFICATIONS)
-                                && !getPreferences(0).getBoolean("asked", false)) {
-                                getPreferences(0).edit { putBoolean("asked", true) }
-                                permission.launch(Manifest.permission.POST_NOTIFICATIONS)
-                            } else startActivity(Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS)
-                                .putExtra(Settings.EXTRA_APP_PACKAGE, packageName))
-                        }
-                        Setup(Icons.Rounded.Timer, "Live Updates", when {
-                            Build.VERSION.SDK_INT < 36 -> "Standard notifications on this Android version"
-                            promoted -> "On"
-                            else -> "Enable the status bar timer"
-                        }, last = true) {
-                            val settings = if (Build.VERSION.SDK_INT >= 36)
-                                Intent(Settings.ACTION_APP_NOTIFICATION_PROMOTION_SETTINGS)
-                            else Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS)
-                            settings.putExtra(Settings.EXTRA_APP_PACKAGE, packageName)
-                            runCatching { startActivity(settings) }.onFailure {
-                                startActivity(Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS)
-                                    .putExtra(Settings.EXTRA_APP_PACKAGE, packageName))
-                            }
-                        }
-                        Text("On your watch, open ${getString(SharedR.string.app_name)} and allow notification access. Only Fitbit workout details are mirrored.",
-                            Modifier.padding(14.dp), color = colors.onSurfaceVariant, style = MaterialTheme.typography.bodyMedium)
-                        PacepipFooter()
                     }
                 }
+                Spacer(Modifier.height(12.dp))
+                FilledTonalButton(onClick = openHistory,
+                    modifier = Modifier.fillMaxWidth().heightIn(min = 56.dp), shapes = ButtonDefaults.shapes()) {
+                    Icon(Icons.Rounded.History, null)
+                    Spacer(Modifier.width(10.dp))
+                    Text("Workout history", fontFamily = flex)
+                }
+                Spacer(Modifier.height(28.dp))
+                Text("Setup", style = displayStyle, fontSize = 22.sp, modifier = Modifier.padding(start = 12.dp, bottom = 12.dp))
+                Setup(Icons.Rounded.Watch, "Watch", status, true) {
+                    refresh()
+                }
+                Setup(Icons.Rounded.Notifications, "Notifications", if (allowed) "On" else "Allow workout updates") {
+                    if (!allowed && !shouldShowRequestPermissionRationale(Manifest.permission.POST_NOTIFICATIONS)
+                        && !getPreferences(0).getBoolean("asked", false)) {
+                        getPreferences(0).edit { putBoolean("asked", true) }
+                        permission.launch(Manifest.permission.POST_NOTIFICATIONS)
+                    } else startActivity(Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS)
+                        .putExtra(Settings.EXTRA_APP_PACKAGE, packageName))
+                }
+                Setup(Icons.Rounded.Timer, "Live Updates", when {
+                    Build.VERSION.SDK_INT < 36 -> "Standard notifications on this Android version"
+                    promoted -> "On"
+                    else -> "Enable the status bar timer"
+                }, last = true) {
+                    val settings = if (Build.VERSION.SDK_INT >= 36)
+                        Intent(Settings.ACTION_APP_NOTIFICATION_PROMOTION_SETTINGS)
+                    else Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS)
+                    settings.putExtra(Settings.EXTRA_APP_PACKAGE, packageName)
+                    runCatching { startActivity(settings) }.onFailure {
+                        startActivity(Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS)
+                            .putExtra(Settings.EXTRA_APP_PACKAGE, packageName))
+                    }
+                }
+                Text("On your watch, open ${getString(SharedR.string.app_name)} and turn on Accessibility. Leave Fitbit’s timer visible for a few seconds to start mirroring.",
+                    Modifier.padding(14.dp), color = colors.onSurfaceVariant, style = MaterialTheme.typography.bodyMedium)
+                PacepipFooter()
             }
         }
     }
@@ -252,115 +278,124 @@ private fun DashboardContent(intent: Intent, finish: () -> Unit) {
         // Keep this result fixed even if another session starts while it is open.
         var result by remember { mutableStateOf(snapshot?.takeIf { it.ended }) }
         val completed = result ?: live?.takeIf { it.ended && !preview && (snapshot == null || snapshot.id == it.id) }
-        if (completed != null) {
-            LaunchedEffect(completed.id) {
-                result = completed
-                intent.putExtra("snapshot", completed.encode()).putExtra("fromNotification", true)
-            }
-            WorkoutResults(completed, finish) {
-                if (!preview) Phone.dismissResult(context, completed.id)
-                finish()
-            }
-            return@Theme
-        }
-        val pending by Phone.pending.collectAsStateWithLifecycle()
-        val error by Phone.error.collectAsStateWithLifecycle()
-        var fallback by remember { mutableStateOf(snapshot.takeUnless { preview }) }
-        LaunchedEffect(live) {
-            val initial = fallback ?: return@LaunchedEffect
-            if (live == null) delay(initial.at + STALE - System.currentTimeMillis())
-            fallback = null
-        }
-        val workout = if (preview) sample else live ?: fallback
-        val lifecycle = LocalLifecycleOwner.current.lifecycle
-        LaunchedEffect(lifecycle, live?.id, live?.paused, preview) {
-            val session = live?.takeUnless { preview || it.demo || it.paused } ?: return@LaunchedEffect
-            lifecycle.repeatOnLifecycle(Lifecycle.State.RESUMED) {
-                while (true) {
-                    Phone.viewing(context, session.id)
-                    delay(20_000)
+        val motion = MaterialTheme.motionScheme
+        AnimatedContent(completed, Modifier.fillMaxSize().background(colors.surface), transitionSpec = {
+            (slideInVertically(motion.defaultSpatialSpec()) { it / 10 } +
+                fadeIn(motion.defaultEffectsSpec())) togetherWith
+                (scaleOut(motion.defaultSpatialSpec(), 0.94f) + fadeOut(motion.fastEffectsSpec()))
+        }, label = "Workout finish") { final ->
+            if (final != null) {
+                LaunchedEffect(final.id) {
+                    result = final
+                    intent.putExtra("snapshot", final.encode()).putExtra("fromNotification", true)
                 }
+                WorkoutResults(final, finish) {
+                    if (!preview) Phone.dismissResult(context, final.id)
+                    finish()
+                }
+                return@AnimatedContent
             }
-        }
-        var now by remember { mutableLongStateOf(System.currentTimeMillis()) }
-        var confirm by remember(workout?.id) { mutableStateOf(false) }
-        var seen by remember { mutableStateOf(false) }
-        LaunchedEffect(workout?.id) {
-            if (workout != null) seen = true else if (seen) finish()
-        }
-        LaunchedEffect(lifecycle) {
-            lifecycle.repeatOnLifecycle(Lifecycle.State.STARTED) {
-                while (true) {
-                    now = System.currentTimeMillis()
-                    if (preview) {
-                        sample = if (sample.passive.isNotEmpty() || sample.readings().isEmpty()) sample.advance(now)
-                        else sample.simulate(now)
+            val pending by Phone.pending.collectAsStateWithLifecycle()
+            val error by Phone.error.collectAsStateWithLifecycle()
+            var fallback by remember { mutableStateOf(snapshot.takeUnless { preview }) }
+            LaunchedEffect(live) {
+                val initial = fallback ?: return@LaunchedEffect
+                if (live == null) delay(initial.at + STALE - System.currentTimeMillis())
+                fallback = null
+            }
+            val workout = if (preview) sample else live ?: fallback
+            val lifecycle = LocalLifecycleOwner.current.lifecycle
+            LaunchedEffect(lifecycle, live?.id, live?.paused, preview) {
+                val session = live?.takeUnless { preview || it.demo || it.paused || it.ended } ?: return@LaunchedEffect
+                lifecycle.repeatOnLifecycle(Lifecycle.State.RESUMED) {
+                    while (true) {
+                        Phone.viewing(context, session.id)
+                        delay(20_000)
                     }
-                    delay(1000)
                 }
             }
-        }
-        fun perform(action: Action) {
-            if (preview) {
-                if (action == Action.END) result = sample.completed(System.currentTimeMillis()) else sample = sample.simulate(System.currentTimeMillis(), action)
-            } else if (workout != null) Phone.send(context, workout, action)
-        }
-        Surface(Modifier.fillMaxSize(), color = colors.surface, contentColor = colors.onSurface) {
-            Column(Modifier.fillMaxSize().safeDrawingPadding().wrapContentWidth()
-                .widthIn(max = 600.dp).fillMaxWidth()
-                .padding(horizontal = 20.dp, vertical = 12.dp),
-                verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    FilledTonalIconButton(onClick = finish) {
-                        Icon(Icons.Rounded.KeyboardArrowDown, "Minimize workout")
+            var now by remember { mutableLongStateOf(System.currentTimeMillis()) }
+            val stopMirror = workout != null && Action.STOP_MIRROR in workout.actions
+            var confirm by remember(workout?.id, stopMirror) { mutableStateOf(false) }
+            var seen by remember { mutableStateOf(false) }
+            LaunchedEffect(workout?.id) {
+                if (workout != null) seen = true else if (seen) finish()
+            }
+            LaunchedEffect(lifecycle) {
+                lifecycle.repeatOnLifecycle(Lifecycle.State.STARTED) {
+                    while (true) {
+                        now = System.currentTimeMillis()
+                        if (preview) {
+                            sample = if (sample.passive.isNotEmpty() || sample.readings().isEmpty()) sample.advance(now)
+                            else sample.simulate(now)
+                        }
+                        delay(1000)
                     }
-                    Text(workout?.type ?: "Workout", style = displayStyle, fontSize = 26.sp,
-                        modifier = Modifier.weight(1f).padding(horizontal = 12.dp), maxLines = 1,
-                        overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis)
-                    if (workout != null) Text(when {
-                        workout.stale(now) -> "Offline"
-                        workout.paused -> "Paused"
-                        preview -> "Preview"
-                        workout.demo -> "Demo"
-                        else -> "Live"
-                    }, Modifier.background(colors.secondaryContainer, CircleShape)
-                        .padding(horizontal = 14.dp, vertical = 7.dp),
-                        color = colors.onSecondaryContainer, fontFamily = flex)
                 }
-                if (workout == null) Text("Waiting for your watch…")
-                else {
-                    Summary(workout, now, Modifier.weight(1f))
-                    if (!preview) error?.let { Text(it, color = colors.error) }
-                    if (workout.actions.isNotEmpty() && !workout.stale(now)) {
-                        Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                            val toggle = if (workout.paused) Action.RESUME else Action.PAUSE
-                            if (toggle in workout.actions) Button(onClick = { perform(toggle) },
-                                enabled = preview || pending == null, modifier = Modifier.weight(1.2f).heightIn(min = 64.dp)) {
-                                Icon(if (workout.paused) Icons.Rounded.PlayArrow else Icons.Rounded.Pause, null)
-                                Text(if (workout.paused) " Resume" else " Pause", fontFamily = flex, fontSize = 17.sp)
-                            }
-                            if (Action.END in workout.actions) Button(onClick = { confirm = true },
-                                enabled = preview || pending == null, modifier = Modifier.weight(1f).heightIn(min = 64.dp),
-                                colors = ButtonDefaults.buttonColors(colors.errorContainer, colors.onErrorContainer)) {
-                                Icon(Icons.Rounded.Stop, null)
-                                Text(" End", fontFamily = flex, fontSize = 17.sp)
+            }
+            fun perform(action: Action) {
+                if (preview) {
+                    if (action == Action.END) result = sample.completed(System.currentTimeMillis()) else sample = sample.simulate(System.currentTimeMillis(), action)
+                } else if (workout != null) Phone.send(context, workout, action)
+            }
+            Surface(Modifier.fillMaxSize(), color = colors.surface, contentColor = colors.onSurface) {
+                Column(Modifier.fillMaxSize().safeDrawingPadding().wrapContentWidth()
+                    .widthIn(max = 600.dp).fillMaxWidth()
+                    .padding(horizontal = 20.dp, vertical = 12.dp),
+                    verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        FilledTonalIconButton(onClick = finish) {
+                            Icon(Icons.Rounded.KeyboardArrowDown, "Minimize workout")
+                        }
+                        Text(workout?.type ?: "Workout", style = displayStyle, fontSize = 26.sp,
+                            modifier = Modifier.weight(1f).padding(horizontal = 12.dp), maxLines = 1,
+                            overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis)
+                        if (workout != null) Text(when {
+                            workout.stale(now) -> "Offline"
+                            workout.paused -> "Paused"
+                            preview -> "Preview"
+                            workout.demo -> "Demo"
+                            else -> "Live"
+                        }, Modifier.background(colors.secondaryContainer, CircleShape)
+                            .padding(horizontal = 14.dp, vertical = 7.dp),
+                            color = colors.onSecondaryContainer, fontFamily = flex)
+                    }
+                    if (workout == null) Text("Waiting for your watch…")
+                    else {
+                        Summary(workout, now, Modifier.weight(1f))
+                        if (!preview) error?.let { Text(it, color = colors.error) }
+                        if (workout.actions.isNotEmpty() && !workout.stale(now)) {
+                            Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                                val toggle = if (workout.paused) Action.RESUME else Action.PAUSE
+                                if (toggle in workout.actions) Button(onClick = { perform(toggle) },
+                                    enabled = preview || pending == null, modifier = Modifier.weight(1.2f).heightIn(min = 64.dp)) {
+                                    Icon(if (workout.paused) Icons.Rounded.PlayArrow else Icons.Rounded.Pause, null)
+                                    Text(if (workout.paused) " Resume" else " Pause", fontFamily = flex, fontSize = 17.sp)
+                                }
+                                if (stopMirror || Action.END in workout.actions) Button(onClick = { confirm = true },
+                                    enabled = preview || pending == null, modifier = Modifier.weight(1f).heightIn(min = 64.dp),
+                                    colors = ButtonDefaults.buttonColors(colors.errorContainer, colors.onErrorContainer)) {
+                                    Icon(Icons.Rounded.Stop, null)
+                                    Text(if (stopMirror) " Stop mirroring" else " End", fontFamily = flex, fontSize = 17.sp)
+                                }
                             }
                         }
                     }
                 }
             }
+            if (confirm && workout != null && !workout.stale(now) && (stopMirror || Action.END in workout.actions)) AlertDialog(onDismissRequest = { confirm = false },
+                title = { Text(if (stopMirror) "Stop mirroring?" else if (workout.demo) "End demo?" else "End workout?", fontFamily = flex) },
+                text = { Text(if (stopMirror) "Save the latest readings to history. If Fitbit is still recording, it will keep going." else if (preview) "This shows your sample results." else "This will request an end on your watch.") },
+                confirmButton = { TextButton(onClick = { confirm = false; perform(if (stopMirror) Action.STOP_MIRROR else Action.END) }) { Text(if (stopMirror) "Save and stop" else "End", color = colors.error) } },
+                dismissButton = { TextButton(onClick = { confirm = false }) { Text("Cancel") } })
         }
-        if (confirm && workout != null && !workout.stale(now) && Action.END in workout.actions) AlertDialog(onDismissRequest = { confirm = false },
-            title = { Text(if (workout.demo) "End demo?" else "End workout?", fontFamily = flex) },
-            text = { Text(if (preview) "This shows your sample results." else "This will request an end on your watch.") },
-            confirmButton = { TextButton(onClick = { confirm = false; perform(Action.END) }) { Text("End", color = colors.error) } },
-            dismissButton = { TextButton(onClick = { confirm = false }) { Text("Cancel") } })
     }
 }
 
 @Composable
-private fun WorkoutResults(workout: Workout, close: () -> Unit, done: () -> Unit) {
-    Surface(Modifier.fillMaxSize(), color = colors.surface, contentColor = colors.onSurface) {
+internal fun WorkoutResults(workout: Workout, close: () -> Unit, modifier: Modifier = Modifier,
+                            saved: String? = null, done: () -> Unit) {
+    Surface(modifier.fillMaxSize(), color = colors.surface, contentColor = colors.onSurface) {
         Column(Modifier.fillMaxSize().safeDrawingPadding().wrapContentWidth()
             .widthIn(max = 600.dp).fillMaxWidth().padding(horizontal = 20.dp, vertical = 12.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp)) {
@@ -369,7 +404,7 @@ private fun WorkoutResults(workout: Workout, close: () -> Unit, done: () -> Unit
                     Icon(Icons.Rounded.KeyboardArrowDown, "Close results")
                 }
                 Column(Modifier.weight(1f)) {
-                    Text(if (workout.demo) "Demo results" else "Workout complete",
+                    Text(saved ?: if (workout.manualStop) "Mirroring stopped" else if (workout.demo) "Demo results" else "Workout complete",
                         color = colors.primary, style = MaterialTheme.typography.labelLarge)
                     Text(workout.type, style = displayStyle, fontSize = 26.sp, maxLines = 1,
                         overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis)

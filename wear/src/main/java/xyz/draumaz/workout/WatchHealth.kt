@@ -21,7 +21,7 @@ val backgroundPermission = when {
 
 fun Context.allowed(name: String) = checkSelfPermission(name) == PackageManager.PERMISSION_GRANTED
 
-// Scoped to the notification listener process. A dead process cannot leave a
+// Scoped to the watch app process. A dead process cannot leave a
 // persistent daily health subscription behind. All changes run on the main thread.
 class WatchHealth(private val context: Context, private val updated: () -> Unit) {
     private val client by lazy { HealthServices.getClient(context).passiveMonitoringClient }
@@ -68,7 +68,7 @@ class WatchHealth(private val context: Context, private val updated: () -> Unit)
         if (types.isEmpty()) {
             stop()
             expected = emptySet()
-            status.value = "No metric access"
+            status.value = "Backup readings off"
             return
         }
         if (requested == types) return

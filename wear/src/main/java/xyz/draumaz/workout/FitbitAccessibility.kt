@@ -21,14 +21,14 @@ class FitbitAccessibility : AccessibilityService() {
     private var lastScan = 0L
     private var events = 0
     private var workoutWindow: Int? = null
+    private var mainWindow: Int? = null
     private val scan = Runnable {
-        val listener = Mirror.listener ?: return@Runnable
-        if (!listener.acceptsMetrics()) return@Runnable
+        val session = Mirror.session ?: return@Runnable
         val now = SystemClock.uptimeMillis()
         val gap = now - lastScan
         lastScan = now
         var count = 0
-        val controls = mutableSetOf<Action>()
+        val labels = mutableListOf<String>()
         var stopwatch = false
         fun read(node: AccessibilityNodeInfo, depth: Int): FitbitNode? {
             if (depth > 14 || ++count > 100 || node.packageName?.toString() != FITBIT_PACKAGE) return null
@@ -36,7 +36,7 @@ class FitbitAccessibility : AccessibilityService() {
                 node.contentDescription?.toString()?.takeIf(String::isNotBlank) ?: node.text?.toString().orEmpty()
             } else ""
             if (label.contains("секундомер", true) || label.contains("stopwatch", true)) stopwatch = true
-            workoutAction(label)?.let { controls.add(it) }
+            if (label.isNotBlank()) labels.add(label.take(160))
             val children = buildList {
                 for (i in 0 until node.childCount) {
                     if (count >= 100) break
@@ -49,20 +49,22 @@ class FitbitAccessibility : AccessibilityService() {
         val tree = root?.let { read(it, 0) }
         val fields = tree?.let(FitbitMetrics::parse).orEmpty()
         // Binding in the middle of an exercise can miss the activity change.
-        if (tree != null && (stopwatch || (FitbitField.PULSE in fields && FitbitField.ZONE in fields))) {
+        if (tree != null && root.windowId != mainWindow && (stopwatch || (FitbitField.ENERGY in fields && FitbitField.ZONE in fields))) {
             workoutWindow = root.windowId
         }
         val matched = tree != null && root.windowId == workoutWindow
-        if (matched && fields.isNotEmpty()) listener.metrics(fields)
+        if (tree != null) session.screenRead(root.windowId, matched, root.windowId == mainWindow,
+            labels, fields, power.isInteractive)
         if (BuildConfig.DEBUG) Log.d("WorkoutAccess",
             "events=$events gapMs=$gap interactive=" + power.isInteractive +
-                " nodes=$count workout=$matched fields=" + fields.keys + " controls=$controls")
+                " nodes=$count workout=$matched fields=" + fields.keys)
         events = 0
     }
 
     override fun onServiceConnected() {
         service = this
         connected.value = true
+        Mirror.connect(this).updateStatus()
         requestScan()
     }
 
@@ -70,16 +72,24 @@ class FitbitAccessibility : AccessibilityService() {
         if (event.packageName?.toString() != FITBIT_PACKAGE) return
         if (event.eventType == AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED) {
             val name = event.className?.toString().orEmpty()
-            if (name.endsWith(".NoSwipeActivity")) workoutWindow = event.windowId
-            else if (name.endsWith("Activity")) workoutWindow = null
+            if (name.endsWith("Activity")) {
+                workoutWindow = event.windowId.takeIf { name.endsWith(".NoSwipeActivity") }
+                mainWindow = event.windowId.takeIf { name.endsWith(".MainActivity") }
+                // Catch the brief summary before Fitbit exits.
+                if (mainWindow != null && Mirror.session?.needsScreen == true && Mirror.current.value != null) {
+                    Mirror.handler.removeCallbacks(scan)
+                    Mirror.handler.postDelayed(scan, 180)
+                }
+            }
         }
-        if (Mirror.listener?.acceptsMetrics() != true) return
         events++
         requestScan()
     }
 
     fun requestScan() {
-        if (Mirror.listener?.acceptsMetrics() != true || Mirror.handler.hasCallbacks(scan)) return
+        val session = Mirror.session ?: return
+        if (Mirror.handler.hasCallbacks(scan) || (!session.needsScreen &&
+                Mirror.current.value?.let { !it.paused && !it.demo } != true)) return
         val interval = if (power.isInteractive) 1000L else 3000L
         Mirror.handler.postAtTime(scan, maxOf(SystemClock.uptimeMillis(), lastScan + interval))
     }
@@ -87,6 +97,7 @@ class FitbitAccessibility : AccessibilityService() {
     fun reset() {
         Mirror.handler.removeCallbacks(scan)
         workoutWindow = null
+        mainWindow = null
         events = 0
     }
 
@@ -97,6 +108,7 @@ class FitbitAccessibility : AccessibilityService() {
         if (service === this) {
             connected.value = false
             service = null
+            Mirror.session?.disconnect()
         }
         super.onDestroy()
     }

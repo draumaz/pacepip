@@ -69,6 +69,7 @@ object Phone {
         expiry?.let(main::removeCallbacks)
         expiry = null
         workout.value = next
+        if (next.ended && !next.demo) History.get(app).save(next)
         app.notifyWorkout(next)
         if (next.ended) {
             finishedId = next.id
@@ -128,7 +129,7 @@ class Bridge : WearableListenerService() {
 }
 
 @DrawableRes
-private fun workoutIcon(type: String) = when (type.trim().lowercase()) {
+internal fun workoutIcon(type: String) = when (type.trim().lowercase()) {
     "running" -> R.drawable.ic_directions_run
     "walking" -> R.drawable.ic_directions_walk
     "cycling" -> R.drawable.ic_directions_bike
@@ -203,9 +204,9 @@ internal fun Context.notifyWorkout(w: Workout, preview: Boolean = false) {
     if (w.ended) {
         // Android 14 keeps the old timeout alarm when a notification is updated in place.
         // Give results their own per-session key so neither expiry nor Done can affect another session.
-        builder.setContentTitle("You completed a workout")
+        builder.setContentTitle(if (w.manualStop) "Mirroring stopped" else "You completed a workout")
             .setPublicVersion(Notification.Builder(this, channel)
-                .setSmallIcon(R.drawable.ic_timer).setContentTitle("Workout completed").build())
+                .setSmallIcon(R.drawable.ic_timer).setContentTitle(if (w.manualStop) "Mirroring stopped" else "Workout completed").build())
             .setContentText(listOfNotNull(w.type, time?.let(::duration)).joinToString(" · "))
             .setWhen(w.at)
         manager.cancel(id)

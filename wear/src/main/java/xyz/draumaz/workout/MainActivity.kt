@@ -42,7 +42,7 @@ class MainActivity : ComponentActivity() {
         activity = allowed(Manifest.permission.ACTIVITY_RECOGNITION)
         heart = allowed(heartPermission)
         background = backgroundPermission?.let { allowed(it) } ?: true
-        Mirror.listener?.refreshPermissions()
+        Mirror.session?.refreshPermissions()
     }
 
     private fun refreshNotificationAccess() {
@@ -81,22 +81,35 @@ class MainActivity : ComponentActivity() {
                     workout?.time(now)?.let { Text(duration(it), fontSize = 24.sp) }
                     Text(status, textAlign = TextAlign.Center)
                     Text(if (connected) "Phone paired" else "No phone nearby", color = Color.LightGray, fontSize = 12.sp)
-                    if (!granted) {
-                        NotificationSetup()
-                    } else if (BuildConfig.DEBUG && workout?.demo != false) {
-                        Button(onClick = { Mirror.toggleDemo() }) {
-                            Text(if (workout == null) "Start demo" else "End demo")
-                        }
+                    val reading by FitbitAccessibility.connected.collectAsState()
+                    if (workout?.actions?.contains(Action.STOP_MIRROR) == true) {
+                        Button(onClick = { Mirror.session?.stopMirroring() }) { Text("Stop mirroring") }
+                        Text("Fitbit keeps recording.", fontSize = 12.sp)
                     }
-                    if (granted) {
-                        val reading by FitbitAccessibility.connected.collectAsState()
-                        Text(if (reading) "Fitbit screen access on" else "Optional Fitbit screen access",
-                            textAlign = TextAlign.Center)
+                    if (!reading) {
+                        Text("Tap Accessibility, select Pacepip and turn it on.", textAlign = TextAlign.Center)
                         Text(getString(R.string.fitbit_access_description), fontSize = 12.sp, textAlign = TextAlign.Center)
                         Button(onClick = {
                             runCatching { startActivity(Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS)) }
                                 .onFailure { startActivity(Intent(Settings.ACTION_SETTINGS)) }
                         }) { Text("Accessibility") }
+                    } else {
+                        Text("Start in Fitbit and keep the timer visible for a few seconds.",
+                            textAlign = TextAlign.Center, fontSize = 13.sp)
+                    }
+                    if (BuildConfig.DEBUG && (reading || granted) && workout?.demo != false) {
+                        Button(onClick = { Mirror.toggleDemo() }) {
+                            Text(if (workout == null) "Start demo" else "End demo")
+                        }
+                    }
+                    var more by rememberSaveable { mutableStateOf(false) }
+                    Button(onClick = { more = !more }) { Text(if (more) "Show less" else "More options") }
+                    if (more) {
+                        Text(if (granted) "Notification access on" else "Optional notification access",
+                            textAlign = TextAlign.Center)
+                        Text("Allows access to all notifications. Pacepip uses Fitbit’s for workout names, timing and background detection.",
+                            fontSize = 12.sp, textAlign = TextAlign.Center)
+                        if (!granted) NotificationSetup()
                         val healthStatus by WatchHealth.status.collectAsState()
                         Text(healthStatus, textAlign = TextAlign.Center)
                         Text("Optional watch readings during Fitbit workouts. Estimates may differ from Fitbit.",
