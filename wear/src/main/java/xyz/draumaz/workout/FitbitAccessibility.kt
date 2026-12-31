@@ -79,12 +79,16 @@ class FitbitAccessibility : AccessibilityService() {
         if (event.packageName?.toString() != FITBIT_PACKAGE) return
         val activity = if (event.eventType == AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED)
             event.className?.toString()?.takeIf { it.endsWith("Activity") } else null
+        val now = SystemClock.elapsedRealtime()
+        val entering = activity?.endsWith(".NoSwipeActivity") == true &&
+            event.windowId != workoutWindow && Mirror.current.value == null
+        if (entering) Mirror.session?.enteredWorkout(event.windowId, now)
         if (activity != null) workoutWindow = event.windowId.takeIf { activity.endsWith(".NoSwipeActivity") }
         events++
-        // Both the named Start control and the summary can appear after the
-        // activity transition. Only accelerate events from the known menu window.
-        val transition = windows.onEvent(event.windowId, activity, SystemClock.elapsedRealtime())
-        if (transition && Mirror.session?.needsScreen == true && power.isInteractive) {
+        // Read once on entry before the display dims. Further fast reads are
+        // limited to interactive events in the known Start/summary window.
+        val transition = windows.onEvent(event.windowId, activity, now)
+        if (Mirror.session?.needsScreen == true && (entering || (transition && power.isInteractive))) {
             Mirror.handler.removeCallbacks(scan)
             Mirror.handler.postAtTime(scan, maxOf(SystemClock.uptimeMillis(), lastScan + 200))
         } else requestScan()

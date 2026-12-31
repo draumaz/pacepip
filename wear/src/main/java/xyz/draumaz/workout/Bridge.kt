@@ -112,6 +112,10 @@ class WatchSession(private val applicationContext: Context) {
         Glance.refresh(applicationContext)
     }
 
+    fun enteredWorkout(id: Int, now: Long) {
+        if (needsScreen && Mirror.current.value == null) screen.enteredWorkout(id, now)
+    }
+
     fun screenRead(id: Int, workoutPage: Boolean, mainPage: Boolean, labels: List<String>,
                    fields: Map<FitbitField, Int>, interactive: Boolean) {
         val old = Mirror.current.value

@@ -7,10 +7,41 @@ class FitbitScreen {
     data class Update(val elapsed: Long? = null, val paused: Boolean? = null,
                       val type: String? = null, val finished: Boolean = false)
 
+    private data class Opening(val elapsed: Long, val at: Long, val clocks: Set<Long>)
+
+    private data class Selection(val type: String, val at: Long, val window: Int? = null, val entered: Long = 0) {
+        private var dimmed = false
+        var opening: Opening? = null
+
+        // A Pixel Watch may dim between the first two ticks. The next Fitbit
+        // event can arrive several seconds later, followed by a frozen clock.
+        // Require two real readings in the same window with at least two seconds
+        // of progress. Never use the wall clock or extrapolate a missing tick.
+        fun launchTime(times: Set<Long>, now: Long, interactive: Boolean): Long? {
+            val age = now - entered
+            if (!interactive) dimmed = true
+            val first = opening
+            if (first == null) {
+                if (age <= 5000) {
+                    val tick = times.singleOrNull { it <= 5000 && abs(it - age) <= 1500 } ?: return null
+                    opening = Opening(tick, now, times)
+                }
+                return null
+            }
+            if (!dimmed) return null
+            return times.singleOrNull { time ->
+                val delta = time - first.elapsed
+                delta >= 2000 && delta - (now - first.at) in -3000L..1000L &&
+                    time in (age - 3000)..(age + 1000) &&
+                    // A wall clock can roll over by one minute during this window.
+                    first.clocks.none { abs(time - it) <= 1000 }
+            }
+        }
+    }
+
     private var window: Int? = null
     private var ignored: Int? = null
-    private var selection: String? = null
-    private var selectedAt = 0L
+    private var selection: Selection? = null
     private var previous = emptySet<Long>()
     private var moving = emptySet<Long>()
     private var last = 0L
@@ -31,12 +62,22 @@ class FitbitScreen {
         if (!hasStart && selection == null) return false
         val names = exerciseNames.filter { (_, pattern) -> labels.any(pattern::containsMatchIn) }
         if (hasStart) {
-            selection = names.singleOrNull()?.first
-            selectedAt = now
-        } else if (names.any { it.first != selection }) {
+            selection = names.singleOrNull()?.let { Selection(it.first, now) }
+        } else if (names.any { it.first != selection?.type }) {
             selection = null
         }
         return hasStart
+    }
+
+    /** A tile launch may dim before the first timer tick. Bind a fresh Start
+     * selection to one Fitbit workout window without starting a session. */
+    fun enteredWorkout(id: Int, now: Long) {
+        val selected = selection ?: return
+        selection = when {
+            selected.window == id -> selected
+            selected.window != null || now - selected.at !in 0..15_000L -> null
+            else -> selected.copy(window = id, entered = now)
+        }
     }
 
     fun observe(id: Int, workoutPage: Boolean, mainPage: Boolean, labels: List<String>,
@@ -44,6 +85,7 @@ class FitbitScreen {
         // Look for Start even when the activity is unknown. Keep the stricter
         // MainActivity requirement for finishing a running mirror.
         if (mainPage || !active) {
+            if (mainPage && selection?.window != null) selection = null
             val menuOrReport = labels.any { it.trim().lowercase() in menuTitles || summary.containsMatchIn(it) }
             if (menuOrReport) {
                 selection = null
@@ -58,13 +100,17 @@ class FitbitScreen {
             }
         }
         if (!workoutPage || id == ignored) return null
+        if (!active) enteredWorkout(id, now)
         if (window != id) {
             window = id
             clearTimers()
         }
         val paused = labels.any { resume.containsMatchIn(it) }
         val running = labels.any { pause.containsMatchIn(it) }
-        if (!interactive || paused || fields.isEmpty()) {
+        val launch = selection?.takeIf { !active && it.window == id && now - it.entered in 0..30_000L &&
+            FitbitField.ENERGY in fields && FitbitField.ZONE in fields }
+        if (paused) selection?.opening = null
+        if (paused || fields.isEmpty() || (!interactive && launch == null)) {
             clearTimers()
             return when {
                 active && paused -> Update(paused = true)
@@ -74,12 +120,21 @@ class FitbitScreen {
         }
 
         // The local time can also be MM:SS-shaped and change at a minute boundary.
-        // Require two successive advances consistent with monotonic time.
         val times = labels.mapNotNull { label ->
             if (label.length > 48 || excluded.containsMatchIn(label)) return@mapNotNull null
             val (h, m, s) = clock.findAll(label).singleOrNull()?.destructured ?: return@mapNotNull null
             ((h.toLongOrNull() ?: 0) * 3600 + m.toLong() * 60 + s.toLong()) * 1000
         }.toSet()
+        launch?.launchTime(times, now, interactive)?.let { elapsed ->
+            selection = null
+            clearTimers()
+            return Update(elapsed, false, launch.type)
+        }
+        if (!interactive) {
+            clearTimers()
+            return null
+        }
+        // Outside a named launch that dimmed, require two successive advances.
         val gap = now - last
         fun advances(t: Long, from: Set<Long>) = gap in 250..5000 &&
             from.any { t > it && abs(t - it - gap) <= 1000 }
@@ -88,9 +143,13 @@ class FitbitScreen {
         previous = times
         last = now
         if (confirmed == null) return null
-        // A timer already running before this selection belongs to a different exercise.
-        val age = now - selectedAt
-        val kind = selection.takeIf { !active && age in 0..15_000 && confirmed <= age + 1000 }
+        // After a long ambient gap require the original window AND a timer
+        // consistent with that launch. A newly reset timer must stay unnamed.
+        val kind = selection?.takeIf {
+            val age = now - it.at
+            !active && it.window == id && age in 0..300_000L &&
+                confirmed in (now - it.entered - 5000L)..(age + 1000L)
+        }?.type
         selection = null
         return Update(confirmed, false, kind)
     }

@@ -89,6 +89,100 @@ class FitbitScreenTest {
         assertNull(confirm(16_000).type)
     }
 
+    @Test fun immediateAmbientKeepsTheNameForTheOriginalAdvancingTimer() {
+        preview("Аэробика", "Начать", mainPage = true)
+        assertNull(read(3000, "00:00", awake = false))
+        assertNull(read(120000, "00:00", awake = false))
+        assertNull(read(154000, "02:31"))
+        assertNull(read(155000, "02:32"))
+        assertEquals(FitbitScreen.Update(153000, false, "Aerobics"), read(156000, "02:33"))
+        assertNull(confirm(160000, id = 5).type)
+    }
+
+    @Test fun dimmingBetweenTicksKeepsProgressAcrossTheFirstAmbientBatch() {
+        preview("Аэробика", "Начать", mainPage = true)
+        assertNull(read(700, "00:00"))
+        screen.enteredWorkout(4, 720)
+        screen.enteredWorkout(4, 950)
+        assertNull(read(1480, "00:01"))
+        assertNull(read(2485, "00:01", awake = false))
+        assertEquals(FitbitScreen.Update(6000, false, "Aerobics"), read(8100, "00:06", awake = false))
+        assertNull(read(14500, "00:06", awake = false, active = true))
+    }
+
+    @Test fun fullyAmbientLaunchNeedsMeasuredProgressAndASingleNamedStart() {
+        fun launch(vararg labels: String): FitbitScreen.Update? {
+            val candidate = FitbitScreen()
+            candidate.observe(2, false, true, labels.toList(), emptySet(), true, 0, false)
+            candidate.enteredWorkout(4, 2500)
+            fun tick(now: Long, time: String) = candidate.observe(4, true, false, listOf("13:36", time),
+                fields, false, now, false)
+            assertNull(tick(2800, "00:00"))
+            assertNull(tick(6100, "00:00"))
+            return tick(11000, "00:08")
+        }
+        assertEquals(FitbitScreen.Update(8000, false, "Walking"), launch("Start", "Walking"))
+        assertNull(launch("Start", "Walking", "Aerobics"))
+        assertNull(launch("Start"))
+        assertNull(launch("Walking"))
+    }
+
+    @Test fun frozenTimerAndLocalClockCannotStartAMirrorAfterDimming() {
+        preview("Aerobics", "Start")
+        fun tick(at: Long, wall: String, duration: String) =
+            screen.observe(4, true, false, listOf(wall, duration), fields, false, at, false)
+        assertNull(tick(1000, "00:07", "00:00"))
+        assertNull(tick(8000, "00:07", "00:00"))
+        assertNull(tick(9000, "00:08", "00:00"))
+        assertNull(tick(14000, "00:08", "00:01"))
+        assertNull(tick(16100, "00:08", "01:00"))
+        assertNull(tick(41000, "00:08", "00:40"))
+    }
+
+    @Test fun ambientDetectionRejectsPausedUnrelatedAndDismissedScreens() {
+        preview("Aerobics", "Start")
+        assertNull(read(1000, "00:00"))
+        assertNull(screen.observe(4, true, false, listOf("00:06"), setOf(FitbitField.PULSE), false, 7000, false))
+        assertNull(screen.observe(4, true, false, listOf("00:07", "Paused"), fields, false, 8000, false))
+        assertNull(read(9000, "00:08", awake = false))
+        screen.dismiss()
+        assertNull(read(10000, "00:09", awake = false))
+    }
+
+    @Test fun sleepingLaunchCannotNameADifferentWindowOrARestartedTimer() {
+        preview("Аэробика", "Начать", mainPage = true)
+        read(2000, "00:00", awake = false)
+        assertNull(confirm(4000, id = 5).type)
+        preview("Aerobics", "Start", mainPage = true)
+        read(2000, "00:00", awake = false)
+        assertNull(confirm(120000).type)
+    }
+
+    @Test fun firstReadMayArriveAfterTheSelectionExpiresWhenTheWindowOpenedPromptly() {
+        preview("Аэробика", "Начать")
+        screen.enteredWorkout(4, 1800)
+        assertNull(read(29000, "00:27"))
+        assertNull(read(30000, "00:28"))
+        assertEquals("Aerobics", read(31000, "00:29")?.type)
+    }
+
+    @Test fun aSingleTickOrALateRestartDoesNotBorrowTheSelection() {
+        preview("Аэробика", "Начать")
+        read(1400, "00:00")
+        assertNull(read(3000, "00:01", awake = false))
+        assertNull(read(5500, "00:01", awake = false))
+        assertNull(confirm(11000).type)
+    }
+
+    @Test fun leavingTheSleepingLaunchThroughTheMenuDropsItsName() {
+        preview("Аэробика", "Начать", mainPage = true)
+        read(2000, "00:00", awake = false)
+        screen.observe(2, false, true, listOf("Тренировки"), emptySet(), false, 67000, false)
+        read(68000, "01:06")
+        read(69000, "01:07")
+        assertNull(read(70000, "01:08")?.type)
+    }
+
     @Test fun dismissedSelectionCannotNameANewSession() {
         preview("Walking", "Start", mainPage = true)
         screen.dismiss()
