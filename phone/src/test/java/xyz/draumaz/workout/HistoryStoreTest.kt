@@ -35,7 +35,8 @@ class HistoryStoreTest {
         history.save(next.copy(type = "Workout"))
         history.save(next.copy(id = "live", ended = false))
         history.save(next.copy(id = "demo", demo = true))
-        assertEquals(listOf(next, original), results())
+        assertEquals(listOf(next.copy(trace = emptyList()), original), results())
+        assertEquals(next, history.load(next.id))
         assertEquals(2, history.exportTo(uri))
         val bytes = file.readBytes()
         history.remove(next.id)
@@ -47,9 +48,11 @@ class HistoryStoreTest {
         file.writeBytes(bytes)
         assertEquals(History.Merge(1, 1), history.importFrom(uri))
         assertEquals(History.Merge(0, 2), history.importFrom(uri))
-        assertEquals(listOf(next, original), results())
+        assertEquals(listOf(next.copy(trace = emptyList()), original), results())
+        assertEquals(next, history.load(next.id))
         history.remove(original.id)
         history.undo(original)
-        assertEquals(listOf(next, original), results())
+        assertEquals(listOf(next.copy(trace = emptyList()), original), results())
+        assertEquals(next, history.load(next.id))
     }
 }

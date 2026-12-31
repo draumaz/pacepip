@@ -87,6 +87,10 @@ object Phone {
             if (shouldPresentResult(next, System.currentTimeMillis(), latest, active?.id, postedId)) {
                 trace.clear()
                 display(app, next, node)
+            } else if (!next.demo) {
+                // A recovered result gets its own notification. Leave the dashboard,
+                // timer and any newer Live Update untouched.
+                app.notifyWorkout(next, cancelLive = false)
             }
         }
         if (next.demo) present() else History.get(app).save(next) { inserted ->
@@ -140,8 +144,8 @@ object Phone {
         error.value = null
         pending.value = command
         Wearable.getMessageClient(context.applicationContext).sendMessage(remote, COMMAND, command.encode())
-            .addOnFailureListener { finish(command.token, "Watch unreachable") }
-        main.postDelayed({ finish(command.token, "No reply. Check your watch.") }, 8500)
+            .addOnFailureListener { finish(command.token, context.watchStatus("Watch unreachable")) }
+        main.postDelayed({ finish(command.token, context.getString(R.string.no_reply)) }, 8500)
     }
 
     fun finish(token: String, message: String?) {
@@ -178,7 +182,7 @@ class Bridge : WearableListenerService() {
                 STATE -> Workout.decode(event.data)?.let { Phone.receive(app, it, event.sourceNodeId) }
                 ACK -> {
                     val reply = event.data.decodeToString().split(" ")
-                    Phone.finish(reply.first(), if (reply.last() == "true") null else "Action unavailable. Check your watch.")
+                    Phone.finish(reply.first(), if (reply.last() == "true") null else app.getString(R.string.action_unavailable))
                 }
             }
         }
@@ -220,16 +224,19 @@ private object WorkoutBadge {
     }
 }
 
-internal fun Context.notifyWorkout(w: Workout, preview: Boolean = false) {
+internal fun Context.notifyWorkout(w: Workout, preview: Boolean = false, cancelLive: Boolean = true) {
     val manager = getSystemService(NotificationManager::class.java)
     if (!manager.areNotificationsEnabled()) return
     val channel = "live"
-    manager.createNotificationChannel(NotificationChannel(channel, "Active workout", NotificationManager.IMPORTANCE_DEFAULT)
+    manager.createNotificationChannel(NotificationChannel(channel, getString(R.string.channel_live), NotificationManager.IMPORTANCE_DEFAULT)
         .apply { setSound(null, null); enableVibration(false) })
     val now = System.currentTimeMillis()
     val time = w.time(now)
-    val metrics = w.readings(now).take(2)
-    val title = (if (w.demo) "Demo · " else "") + w.type + (if (w.paused) " · Paused" else "")
+    val options = dashboardOptions()
+    val metrics = options.sorted(w.readings(now, options.units(locale))).take(2)
+    val type = workoutLabel(w.type)
+    val title = listOfNotNull(getString(R.string.demo).takeIf { w.demo }, type,
+        getString(R.string.paused).takeIf { w.paused }).joinToString(" · ")
     val id = if (preview) 2 else WORKOUT_ID
     // A process restart should still open directly onto the same workout. Only live state
     // can authorize controls.
@@ -258,12 +265,12 @@ internal fun Context.notifyWorkout(w: Workout, preview: Boolean = false) {
     if (w.ended) {
         // Android 14 keeps the old timeout alarm when a notification is updated in place.
         // Give results their own per-session key so neither expiry nor Done can affect another session.
-        builder.setContentTitle(if (w.manualStop) "Mirroring stopped" else "You completed a workout")
+        builder.setContentTitle(if (w.manualStop) getString(R.string.mirror_stopped) else getString(R.string.finished_notification))
             .setPublicVersion(Notification.Builder(this, channel)
-                .setSmallIcon(R.drawable.ic_timer).setContentTitle(if (w.manualStop) "Mirroring stopped" else "Workout completed").build())
-            .setContentText(listOfNotNull(w.type, time?.let(::duration)).joinToString(" · "))
+                .setSmallIcon(R.drawable.ic_timer).setContentTitle(if (w.manualStop) getString(R.string.mirror_stopped) else getString(R.string.public_notification)).build())
+            .setContentText(listOfNotNull(type, time?.let(::duration)).joinToString(" · "))
             .setWhen(w.at)
-        manager.cancel(id)
+        if (cancelLive) manager.cancel(id)
         manager.notify(w.id, RESULT_ID, builder.build())
         return
     }
@@ -275,37 +282,37 @@ internal fun Context.notifyWorkout(w: Workout, preview: Boolean = false) {
     if (Build.VERSION.SDK_INT >= 36) {
         if (Build.VERSION.SDK_INT >= 37) builder.setRequestPromotedOngoing(true)
         else builder.addExtras(android.os.Bundle().apply { putBoolean("android.requestPromotedOngoing", true) })
-        if (w.paused) builder.setShortCriticalText("Paused")
+        if (w.paused) builder.setShortCriticalText(getString(R.string.paused))
     }
     builder.setPublicVersion(Notification.Builder(this, channel)
         .setSmallIcon(R.drawable.ic_timer)
-        .setContentTitle(if (w.paused) "Workout paused" else "Workout in progress")
+        .setContentTitle(if (w.paused) getString(R.string.workout_paused) else getString(R.string.workout_running))
         .setOngoing(true).build())
     if (Build.VERSION.SDK_INT >= 37 && showMetrics) {
         applyMetrics(builder, metrics)
     } else {
-        val summary = metrics.map { it.value + " " + it.unit }
+        val summary = metrics.map { it.value + " " + unitLabel(it.unit) }
         builder.setContentText((listOfNotNull(if (w.paused) time?.let(::duration) else null) + summary)
-            .joinToString("   ·   ").ifEmpty { "View workout" })
+            .joinToString("   ·   ").ifEmpty { getString(R.string.view_workout) })
     }
     manager.notify(id, builder.build())
 }
 
 @RequiresApi(37)
-private fun applyMetrics(builder: Notification.Builder, metrics: List<Reading>) {
+private fun Context.applyMetrics(builder: Notification.Builder, metrics: List<Reading>) {
     val style = Notification.MetricStyle()
     metrics.forEachIndexed { index, reading ->
         // INFO adds emphasis without implying a health warning or a safe heart-rate zone.
         val emphasis = if (index == 0 && reading.value != "—") Notification.SEMANTIC_STYLE_INFO
             else Notification.SEMANTIC_STYLE_UNSPECIFIED
-        val label = when (reading.name) {
-            "Heart rate" -> "♥︎ Heart rate"
-            "Distance" -> "↔︎ Distance"
-            "Energy" -> "⚡︎ Energy"
-            else -> reading.name
+        val prefix = when (reading.name) {
+            "Heart rate" -> "♥︎ "
+            "Distance" -> "↔︎ "
+            "Energy" -> "⚡︎ "
+            else -> ""
         }
-        val value = Notification.Metric.FixedText(reading.value, reading.unit)
-        style.addMetric(Notification.Metric(value, label, emphasis))
+        val value = Notification.Metric.FixedText(reading.value, unitLabel(reading.unit))
+        style.addMetric(Notification.Metric(value, prefix + metricLabel(reading.name), emphasis))
     }
     style.setCriticalMetric(Notification.MetricStyle.METRIC_INDEX_NONE)
     builder.setStyle(style)

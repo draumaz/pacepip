@@ -1,0 +1,18 @@
+<resources>
+    <string name="type_workout">Тренировка</string>
+    <string name="type_running">Бег</string>
+    <string name="type_walking">Ходьба</string>
+    <string name="type_cycling">Велоспорт</string>
+    <string name="type_strength">Силовая тренировка</string>
+    <string name="type_aerobics">Аэробика</string>
+    <string name="type_swimming">Плавание</string>
+    <string name="type_yoga">Йога</string>
+    <string name="watch_enable">Включите спец. возможности на часах</string>
+    <string name="watch_ready">Всё готово для Fitbit</string>
+    <string name="watch_mirroring">Тренировка транслируется</string>
+    <string name="watch_checking">Проверяем соединение…</string>
+    <string name="watch_waiting">Ожидание приложения на часах…</string>
+    <string name="watch_unreachable">Часы недоступны</string>
+    <string name="watch_disconnected">Нет подключённых часов</string>
+    <string name="watch_connected">Подключено</string>
+</resources>

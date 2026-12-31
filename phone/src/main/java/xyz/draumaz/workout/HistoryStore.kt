@@ -18,7 +18,8 @@ internal class History private constructor(private val app: Application) :
     companion object {
         private var instance: History? = null
         @Synchronized fun get(context: Context): History =
-            instance ?: History(context.applicationContext as Application).also { instance = it }
+            instance?.takeIf { it.app === context.applicationContext }
+                ?: History(context.applicationContext as Application).also { instance = it }
     }
 
     override fun onCreate(db: SQLiteDatabase) {
@@ -68,7 +69,12 @@ internal class History private constructor(private val app: Application) :
         if (workout.ended && !workout.demo) change(onCommitted) { add(workout, restoring = false) }
     }
 
-    fun remove(id: String, onRemoved: () -> Unit = {}) = change({ if (it) onRemoved() }) {
+    fun remove(id: String, onRemoved: () -> Unit = {}) = change({ changed ->
+        if (changed) {
+            Phone.dismissResult(app, id)
+            onRemoved()
+        }
+    }) {
         val removed = delete("workouts", "id=?", arrayOf(id)) > 0
         if (removed) execSQL("INSERT OR IGNORE INTO deleted VALUES(?)", arrayOf(id))
         removed
@@ -102,11 +108,24 @@ internal class History private constructor(private val app: Application) :
         merge
     }
 
+    suspend fun load(id: String): Workout? = withContext(io) {
+        try {
+            readableDatabase.rawQuery("SELECT packet FROM workouts WHERE id=?", arrayOf(id)).use { cursor ->
+                if (cursor.moveToFirst()) Workout.decode(cursor.getBlob(0)) else null
+            }
+        } catch (_: android.database.SQLException) {
+            failure()
+            null
+        }
+    }
+
+    // A long workout may have hundreds of points. Only unpack the graph for
+    // the open detail, an undo snapshot or the current archive record.
     val results = revision.map {
         try {
             readableDatabase.rawQuery("SELECT packet FROM workouts ORDER BY finished DESC", null).use { cursor ->
                 buildList {
-                    while (cursor.moveToNext()) Workout.decode(cursor.getBlob(0))?.let(::add)
+                    while (cursor.moveToNext()) Workout.decodeSummary(cursor.getBlob(0))?.let(::add)
                 }
             }
         } catch (_: android.database.SQLException) {

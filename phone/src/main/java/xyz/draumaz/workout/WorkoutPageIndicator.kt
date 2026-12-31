@@ -7,6 +7,9 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.stateDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.drawscope.scale
@@ -21,8 +24,9 @@ internal fun WorkoutPageIndicator(pages: PagerState) {
     val inactive = MaterialTheme.colorScheme.outlineVariant
     val bridge = remember { Path() }
     val spacing = 17.dp
-    Canvas(Modifier.size(spacing * (count - 1) + 12.dp, 12.dp)) {
-        val step = spacing.toPx()
+    val label = stringResource(R.string.page_of, pages.currentPage + 1, count)
+    Canvas(Modifier.size(spacing * (count - 1) + 12.dp, 12.dp).semantics { stateDescription = label }) {
+        val step = spacing.toPx().coerceAtMost((size.width - 12.dp.toPx()) / (count - 1)).coerceAtLeast(1f)
         val start = (size.width - step * (count - 1)) / 2
         val y = center.y
         val radius = 5.dp.toPx()

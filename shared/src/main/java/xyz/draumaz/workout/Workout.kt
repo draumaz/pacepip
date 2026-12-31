@@ -123,7 +123,9 @@ data class Workout(
 
     companion object {
         fun demo(now: Long) = Workout(type = "Running", at = now, elapsed = 927000, demo = true).simulate(now)
-        fun decode(bytes: ByteArray) = runCatching {
+        fun decode(bytes: ByteArray) = decode(bytes, includeTrace = true)
+        fun decodeSummary(bytes: ByteArray) = decode(bytes, includeTrace = false)
+        private fun decode(bytes: ByteArray, includeTrace: Boolean) = runCatching {
             DataInputStream(ByteArrayInputStream(bytes)).use {
                 fun metric() = it.readInt().takeIf { n -> n >= 0 }
                 val workout = Workout(it.readUTF(), it.readUTF(), it.readLong(), it.readLong().takeIf { n -> n >= 0 },
@@ -154,7 +156,7 @@ data class Workout(
                             val name = it.readUTF()
                             PulseZone.entries.find { zone -> zone.name == name }
                         },
-                        trace = if (it.available() == 0) emptyList() else {
+                        trace = if (!includeTrace || it.available() == 0) emptyList() else {
                             val count = it.readUnsignedShort()
                             require(count <= PulseTrace.LIMIT)
                             List(count) { _ -> PulsePoint(it.readInt(), it.readUnsignedByte()) }.also { points ->
@@ -170,7 +172,9 @@ data class Workout(
 data class Command(val session: String, val action: Action, val at: Long, val token: String = UUID.randomUUID().toString()) {
     fun encode() = "$session $action $at $token".toByteArray()
     companion object {
-        fun decode(bytes: ByteArray) = runCatching {
+        fun decode(bytes: ByteArray) = decode(bytes, includeTrace = true)
+        fun decodeSummary(bytes: ByteArray) = decode(bytes, includeTrace = false)
+        private fun decode(bytes: ByteArray, includeTrace: Boolean) = runCatching {
             val (session, action, at, token) = bytes.decodeToString().split(" ")
             Command(session, Action.valueOf(action), at.toLong(), token)
         }.getOrNull()
