@@ -79,7 +79,7 @@ The watch checks passive capabilities at runtime and subscribes only during a de
 - Energy uses differences between daily calorie readings, including resting expenditure. The first sample, a resume or a counter reset establishes a new baseline.
 - The ≈ symbol marks estimates. Late starts, missing intervals and process restarts can cause undercounting. These figures may differ from Fitbit's session totals.
 
-The watch sends session changes immediately and a heartbeat every ten seconds during a real workout. With the dashboard open, the viewing phone can receive additional samples at two-second intervals. This request expires after 30 seconds unless renewed. The listener schedules no heartbeats while idle.
+The watch anchors elapsed time to Fitbit’s stopwatch using Android’s monotonic clock, which includes deep sleep. It sends session changes immediately and schedules a heartbeat every ten seconds during a real workout. Sleep may delay delivery. An existing sensor or accessibility callback can send an overdue heartbeat without waking the watch. The next snapshot includes the entire active interval, even if the phone has already reached its 25-second offline limit. With the dashboard open, the viewing phone can receive additional samples at two-second intervals. This request expires after 30 seconds unless renewed. The listener schedules no heartbeats while idle.
 
 ## Emulator checks
 

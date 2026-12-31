@@ -75,10 +75,13 @@ class Bridge : WearableListenerService() {
     }
 }
 
+private const val HEARTBEAT_MS = 10_000L
+
 class FitbitListener : NotificationListenerService() {
     private var key: String? = null
     private val health by lazy { WatchHealth(applicationContext, ::samplesChanged) }
     private val native = FitbitSamples()
+    private val workoutClock = WorkoutClock()
     private var fitbitSource = false
 
     fun acceptsMetrics() = fitbitSource && Mirror.current.value?.let { !it.demo && !it.paused } == true
@@ -103,14 +106,17 @@ class FitbitListener : NotificationListenerService() {
     private val heartbeat = Runnable {
         val current = Mirror.current.value ?: return@Runnable
         val now = System.currentTimeMillis()
-        val next = if (current.demo) current.simulate(now) else current.advance(now)
+        val next = if (current.demo) current.simulate(now)
+            else workoutClock.snapshot(current, now, SystemClock.elapsedRealtime())
         Mirror.current.value = next
         send(next)
     }
 
     fun snapshot(): Workout? {
         val now = System.currentTimeMillis()
-        return Mirror.current.value?.advance(now)?.let(::enrich)
+        val current = Mirror.current.value ?: return null
+        if (current.demo) return current.advance(now)
+        return enrich(workoutClock.snapshot(current, now, SystemClock.elapsedRealtime()))
     }
 
     fun viewing(node: String) {
@@ -142,6 +148,12 @@ class FitbitListener : NotificationListenerService() {
         val current = Mirror.current.value ?: return
         if (current.demo || current.paused) return
         val now = SystemClock.elapsedRealtime()
+        // Handler deadlines use uptime and can slip during sleep. Catch up on an
+        // existing callback without waking the watch or increasing the normal rate.
+        if (now - sentAt >= HEARTBEAT_MS) {
+            heartbeat.run()
+            return
+        }
         if (now >= viewingUntil || Mirror.handler.hasCallbacks(deliverSamples)) return
         // Between regular broadcasts, only the viewing phone needs fast updates.
         // Leave the heartbeat deadline intact for any other connected nodes.
@@ -158,7 +170,7 @@ class FitbitListener : NotificationListenerService() {
         sentAt = SystemClock.elapsedRealtime()
         val state = if (workout.ended) workout else enrich(workout)
         applicationContext.broadcast(STATE, state.encode())
-        if (!workout.ended) Mirror.handler.postDelayed(heartbeat, if (workout.demo) 4_000L else 10_000L)
+        if (!workout.ended) Mirror.handler.postDelayed(heartbeat, if (workout.demo) 4_000L else HEARTBEAT_MS)
     }
 
     override fun onListenerConnected() {
@@ -223,7 +235,7 @@ class FitbitListener : NotificationListenerService() {
         if (!sbn.isOngoing && buttons.isEmpty()) return onNotificationRemoved(sbn)
         if (key != null && key != sbn.key) return
         val now = System.currentTimeMillis()
-        val old = Mirror.current.value?.takeIf { key == sbn.key && !it.demo }?.advance(now)
+        val old = Mirror.current.value?.takeIf { key == sbn.key && !it.demo }
         val base = old ?: Workout(type = kind ?: "Workout", at = now)
         val clock = SystemClock.elapsedRealtime()
         val status = runCatching { SerializationHelper.create(n)?.status }.getOrNull()
@@ -236,13 +248,16 @@ class FitbitListener : NotificationListenerService() {
         val activeTime = watchTimer?.let {
             ((if (it.isPaused) it.pausedAtMillis else clock) - it.timeZeroMillis).takeIf { ms -> ms >= 0 }
         }
-        val elapsed = activeTime ?: (now - n.`when`).takeIf { timer && !paused && it in 0..86_400_000L }
-            ?: reportedDuration("$text $statusText") ?: base.elapsed
-        val next = parseMetrics(base.copy(type = kind ?: base.type, paused = paused, elapsed = elapsed,
-            actions = buttons.keys), "$text $statusText", now)
+        val fallback = (now - n.`when`).takeIf { timer && !paused && it in 0..86_400_000L }
+            ?: reportedDuration("$text $statusText")
+        val timed = workoutClock.observe(
+            base.copy(at = now, type = kind ?: base.type, paused = paused, actions = buttons.keys),
+            clock, activeTime, fallback
+        )
+        val next = parseMetrics(timed, "$text $statusText", now)
         if (BuildConfig.DEBUG && old == null) Log.d("WorkoutProbe",
             "Matched workout parts=" + status?.partNames + " types=" + parts.map { it.javaClass.simpleName } +
-                " timed=" + (elapsed != null) + " metrics=" + next.readings().map { it.name })
+                " timed=" + (next.elapsed != null) + " metrics=" + next.readings().map { it.name })
         fitbitSource = pkg == FITBIT_PACKAGE
         key = sbn.key
         Mirror.actions = buttons
