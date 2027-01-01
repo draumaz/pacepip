@@ -15,7 +15,7 @@ import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
 
 @RunWith(RobolectricTestRunner::class)
-@Config(sdk = [35], qualifiers = "en-rUS-w412dp-h915dp-port-xhdpi", shadows = [HapticView::class])
+@Config(sdk = [35], qualifiers = "en-rUS-w412dp-h915dp-port-xhdpi", shadows = [HapticView::class, ConnectedWatch::class])
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
 class HomeTest {
     @get:Rule val ui = createAndroidComposeRule<MainActivity>()

@@ -123,6 +123,7 @@ For a signing-key migration, first build the new code using the **existing** cer
 
 ### 1.0.1 device checks
 
+- On the phone, scroll Home, **Workout history** and **Customize dashboard** with gesture and three-button navigation. Content should pass behind the navigation bar and the last control should scroll fully above it. Check **Done** on a compact results screen and **Undo** after deleting a test entry.
 - With touch feedback enabled, check for one light tap on phone and watch buttons, including **More options** and dialog actions. In **Customize dashboard**, compare switching on and off. Scrolling, disabled reorder arrows and incoming workout updates should stay quiet. Check that turning off system touch feedback silences Pacepip, then restore the original setting.
 - On the phone, open **App info** → **Language** for Pacepip. Switch between English and Russian, check the home screen and a saved workout, then return to the system default. Keep the watch language unchanged.
 - Keep watch notification access off. Check launch via the Fitbit Exercise tile, pause and resume, a visit to the watch face, ambient mode and a normal finish. Check live and saved readings, the chart and localized labels.

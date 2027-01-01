@@ -63,20 +63,23 @@ internal fun Summary(w: Workout, now: Long, options: DashboardOptions, modifier:
     }
 
     BoxWithConstraints(modifier.fillMaxWidth()) {
-        val wide = maxWidth >= 560.dp && maxWidth > maxHeight
-        val compact = maxHeight < 400.dp || LocalDensity.current.fontScale > 1.4f
+        val bottom = bottomInsets.asPaddingValues().calculateBottomPadding() + 10.dp
+        val availableHeight = maxHeight - bottom
+        val wide = maxWidth >= 560.dp && maxWidth > availableHeight
+        val compact = availableHeight < 400.dp || LocalDensity.current.fontScale > 1.4f
         if (wide && readings.isNotEmpty()) {
             Row(Modifier.fillMaxSize(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                Metrics(w, now, readings, options, Modifier.weight(1.3f))
-                Column(Modifier.weight(1f).fillMaxHeight().verticalScroll(rememberScrollState()),
+                Metrics(w, now, readings, options, Modifier.weight(1.3f).padding(bottom = bottom))
+                Column(Modifier.weight(1f).fillMaxHeight().verticalScroll(rememberScrollState()).padding(bottom = bottom),
                     verticalArrangement = Arrangement.spacedBy(10.dp, Alignment.CenterVertically)) {
                     if (elapsed != null) Timer(w, elapsed, Modifier)
                     Details()
                 }
             }
         } else {
-            val metricHeight = (maxHeight * 0.58f).coerceAtLeast(232.dp)
-            Column(Modifier.fillMaxSize().then(if (compact) Modifier.verticalScroll(rememberScrollState()) else Modifier),
+            val metricHeight = (availableHeight * 0.58f).coerceAtLeast(232.dp)
+            Column(Modifier.fillMaxSize().then(if (compact) Modifier.verticalScroll(rememberScrollState()) else Modifier)
+                .padding(bottom = bottom),
                 verticalArrangement = Arrangement.spacedBy(10.dp, Alignment.CenterVertically),
                 horizontalAlignment = Alignment.CenterHorizontally) {
                 if (readings.isNotEmpty()) Metrics(w, now, readings, options,

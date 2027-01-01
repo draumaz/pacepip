@@ -22,6 +22,7 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.compose.ui.window.DialogWindowProvider
 import androidx.core.content.edit
 import java.util.Locale
 
@@ -127,14 +128,19 @@ internal fun CustomizeButton() {
     }
     var choose by remember { mutableStateOf(false) }
     ModalBottomSheet(onDismissRequest = { show = false },
+        contentWindowInsets = { topAndSideInsets },
         sheetState = rememberBottomSheetState(SheetValue.Hidden, setOf(SheetValue.Hidden, SheetValue.Expanded))) {
         val view = LocalView.current
+        // The sheet has a separate window from the activity.
+        val window = (view.parent as? DialogWindowProvider)?.window
+        SideEffect { window?.isNavigationBarContrastEnforced = false }
         Row(Modifier.fillMaxWidth().padding(horizontal = 22.dp, vertical = 8.dp),
             verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
             Text(stringResource(R.string.customize), Modifier.weight(1f), style = displayStyle, fontSize = 22.sp)
             FilledTonalButton(onClick = view.withKeyTap { show = false }) { Text(stringResource(R.string.done)) }
         }
-        LazyColumn(Modifier.fillMaxWidth(), contentPadding = PaddingValues(18.dp, 0.dp, 18.dp, 24.dp),
+        LazyColumn(Modifier.fillMaxWidth(),
+            contentPadding = PaddingValues(18.dp, 0.dp, 18.dp, 24.dp) + bottomInsets.asPaddingValues(),
             verticalArrangement = Arrangement.spacedBy(4.dp)) {
             item {
                 Option(R.string.keep_awake, R.string.keep_awake_hint, options.keepAwake) {

@@ -10,7 +10,6 @@ import android.os.Bundle
 import android.provider.Settings
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
-import androidx.activity.enableEdgeToEdge
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.*
 import androidx.compose.foundation.layout.*
@@ -78,8 +77,7 @@ class MainActivity : ComponentActivity() {
     }
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        enableEdgeToEdge()
-        setRecentsScreenshotEnabled(false)
+        configureWorkoutWindow()
         setContent {
             Theme {
                 var history by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf(false) }
@@ -133,7 +131,8 @@ class MainActivity : ComponentActivity() {
             else -> Mood.READY
         }
         Surface(Modifier.fillMaxSize(), color = colors.surface) {
-            Column(Modifier.safeDrawingPadding().verticalScroll(scroll).wrapContentWidth()
+            Column(Modifier.windowInsetsPadding(topAndSideInsets).verticalScroll(scroll)
+                .windowInsetsPadding(bottomInsets).wrapContentWidth()
                 .widthIn(max = 620.dp).fillMaxWidth().padding(horizontal = 20.dp, vertical = 20.dp)) {
                 Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                     Text(getString(SharedR.string.app_name), Modifier.weight(1f), style = displayStyle,

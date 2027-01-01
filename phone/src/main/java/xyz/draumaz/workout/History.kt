@@ -87,7 +87,8 @@ internal fun WorkoutHistory(initialId: String?, back: () -> Unit) {
                 }?.groupBy { YearMonth.from(it.finished(zone)) }
             }
             val types = remember(results) { results.orEmpty().map { it.type }.distinct() }
-            Box(Modifier.fillMaxSize().background(colors.surface).safeDrawingPadding(), contentAlignment = Alignment.TopCenter) {
+            Box(Modifier.fillMaxSize().background(colors.surface).windowInsetsPadding(topAndSideInsets),
+                contentAlignment = Alignment.TopCenter) {
                 Column(Modifier.widthIn(max = 660.dp).fillMaxWidth().padding(horizontal = 18.dp)) {
                     Row(Modifier.padding(vertical = 10.dp), verticalAlignment = Alignment.CenterVertically) {
                         FilledTonalIconButton(onClick = view.withKeyTap(back)) {
@@ -105,7 +106,7 @@ internal fun WorkoutHistory(initialId: String?, back: () -> Unit) {
                         })
                     }
                     LazyColumn(state = list, verticalArrangement = Arrangement.spacedBy(4.dp),
-                        contentPadding = PaddingValues(bottom = 28.dp)) {
+                        contentPadding = PaddingValues(bottom = 28.dp) + bottomInsets.asPaddingValues()) {
                         if (groups == null) item { LinearProgressIndicator(Modifier.fillMaxWidth()) }
                         else if (groups.isEmpty()) item {
                             Column(Modifier.fillMaxWidth().padding(24.dp), horizontalAlignment = Alignment.CenterHorizontally) {
@@ -156,7 +157,7 @@ internal fun WorkoutHistory(initialId: String?, back: () -> Unit) {
                         }
                     }
                 }
-                SnackbarHost(snackbar, modifier = Modifier.align(Alignment.BottomCenter))
+                SnackbarHost(snackbar, modifier = Modifier.align(Alignment.BottomCenter).windowInsetsPadding(bottomInsets))
             }
         }
     }

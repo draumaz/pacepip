@@ -6,7 +6,6 @@ import android.content.Intent
 import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
-import androidx.activity.enableEdgeToEdge
 import androidx.compose.animation.*
 import androidx.compose.foundation.*
 import androidx.compose.foundation.layout.*
@@ -34,8 +33,7 @@ import kotlinx.coroutines.delay
 class Dashboard : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        enableEdgeToEdge()
-        setRecentsScreenshotEnabled(false) // Keep health readings out of task previews.
+        configureWorkoutWindow()
         showDashboard(intent)
     }
 
@@ -161,8 +159,8 @@ private fun DashboardContent(intent: Intent, finish: () -> Unit) {
                 onPauseOrDispose { if (stayAwake) view.keepScreenOn = previous }
             }
             Surface(Modifier.fillMaxSize(), color = colors.surface) {
-                Column(Modifier.fillMaxSize().safeDrawingPadding().wrapContentWidth()
-                    .widthIn(max = 1000.dp).fillMaxWidth().padding(horizontal = 16.dp, vertical = 10.dp),
+                Column(Modifier.fillMaxSize().windowInsetsPadding(topAndSideInsets).wrapContentWidth()
+                    .widthIn(max = 1000.dp).fillMaxWidth().padding(start = 16.dp, end = 16.dp, top = 10.dp),
                     verticalArrangement = Arrangement.spacedBy(10.dp)) {
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         FilledTonalIconButton(onClick = view.withKeyTap(finish)) {
@@ -255,8 +253,8 @@ internal fun WorkoutResults(workout: Workout, close: () -> Unit, modifier: Modif
     val history by History.get(context).results.collectAsStateWithLifecycle(initialValue = emptyList())
     val bests = remember(workout, history) { workout.personalBests(history) }
     Surface(modifier.fillMaxSize(), color = colors.surface) {
-        Column(Modifier.fillMaxSize().safeDrawingPadding().wrapContentWidth()
-            .widthIn(max = 1000.dp).fillMaxWidth().padding(horizontal = 16.dp, vertical = 10.dp),
+        Column(Modifier.fillMaxSize().windowInsetsPadding(topAndSideInsets).wrapContentWidth()
+            .widthIn(max = 1000.dp).fillMaxWidth().padding(start = 16.dp, end = 16.dp, top = 10.dp),
             verticalArrangement = Arrangement.spacedBy(10.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                 FilledTonalIconButton(onClick = view.withKeyTap(close)) {
