@@ -14,7 +14,10 @@ import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalHapticFeedback
+import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.unit.dp
@@ -110,7 +113,7 @@ internal fun CustomizeButton() {
     val context = LocalContext.current
     val options = rememberOptions()
     var show by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf(false) }
-    IconButton(onClick = { show = true }) {
+    IconButton(onClick = LocalView.current.withKeyTap { show = true }) {
         Icon(Icons.Rounded.Tune, stringResource(R.string.customize))
     }
     if (!show) return
@@ -125,10 +128,11 @@ internal fun CustomizeButton() {
     var choose by remember { mutableStateOf(false) }
     ModalBottomSheet(onDismissRequest = { show = false },
         sheetState = rememberBottomSheetState(SheetValue.Hidden, setOf(SheetValue.Hidden, SheetValue.Expanded))) {
+        val view = LocalView.current
         Row(Modifier.fillMaxWidth().padding(horizontal = 22.dp, vertical = 8.dp),
             verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
             Text(stringResource(R.string.customize), Modifier.weight(1f), style = displayStyle, fontSize = 22.sp)
-            FilledTonalButton(onClick = { show = false }) { Text(stringResource(R.string.done)) }
+            FilledTonalButton(onClick = view.withKeyTap { show = false }) { Text(stringResource(R.string.done)) }
         }
         LazyColumn(Modifier.fillMaxWidth(), contentPadding = PaddingValues(18.dp, 0.dp, 18.dp, 24.dp),
             verticalArrangement = Arrangement.spacedBy(4.dp)) {
@@ -143,7 +147,7 @@ internal fun CustomizeButton() {
                 }
             }
             item {
-                Surface(onClick = { choose = true }, shape = RoundedCornerShape(20.dp),
+                Surface(onClick = view.withKeyTap { choose = true }, shape = RoundedCornerShape(20.dp),
                     color = colors.surfaceContainerHigh) {
                     Row(Modifier.fillMaxWidth().padding(16.dp), verticalAlignment = Alignment.CenterVertically) {
                         Text(stringResource(R.string.start_page), Modifier.weight(1f))
@@ -155,7 +159,10 @@ internal fun CustomizeButton() {
                 DropdownMenu(expanded = choose, onDismissRequest = { choose = false }) {
                     (listOf(null) + options.order).forEach { field ->
                         DropdownMenuItem(text = { Text(stringResource(field?.label() ?: R.string.overview)) },
-                            onClick = { change(options.copy(first = field)); choose = false },
+                            onClick = LocalView.current.withKeyTap {
+                                change(options.copy(first = field))
+                                choose = false
+                            },
                             trailingIcon = { if (options.first == field) Icon(Icons.Rounded.Check, null) })
                     }
                 }
@@ -173,17 +180,20 @@ internal fun CustomizeButton() {
                     Row(Modifier.padding(start = 16.dp, end = 6.dp, top = 4.dp, bottom = 4.dp),
                         verticalAlignment = Alignment.CenterVertically) {
                         Text(name, Modifier.weight(1f))
-                        IconButton(enabled = index > 0, onClick = { change(options.move(index, -1)) }) {
+                        IconButton(enabled = index > 0,
+                            onClick = view.withKeyTap { change(options.move(index, -1)) }) {
                             Icon(Icons.Rounded.KeyboardArrowUp, stringResource(R.string.move_up, name))
                         }
-                        IconButton(enabled = index < options.order.lastIndex, onClick = { change(options.move(index, 1)) }) {
+                        IconButton(enabled = index < options.order.lastIndex,
+                            onClick = view.withKeyTap { change(options.move(index, 1)) }) {
                             Icon(Icons.Rounded.KeyboardArrowDown, stringResource(R.string.move_down, name))
                         }
                     }
                 }
             }
             item {
-                TextButton(onClick = { change(DashboardOptions()) }, modifier = Modifier.fillMaxWidth()) {
+                TextButton(onClick = view.withKeyTap { change(DashboardOptions()) },
+                    modifier = Modifier.fillMaxWidth()) {
                     Text(stringResource(R.string.default_settings))
                 }
             }
@@ -193,8 +203,12 @@ internal fun CustomizeButton() {
 
 @Composable
 private fun Option(title: Int, detail: Int, value: Boolean, change: (Boolean) -> Unit) {
+    val haptics = LocalHapticFeedback.current
     Surface(shape = RoundedCornerShape(20.dp), color = colors.surfaceContainerHigh) {
-        Row(Modifier.fillMaxWidth().toggleable(value, role = Role.Switch, onValueChange = change).padding(16.dp),
+        Row(Modifier.fillMaxWidth().toggleable(value, role = Role.Switch, onValueChange = { checked ->
+            haptics.performHapticFeedback(if (checked) HapticFeedbackType.ToggleOn else HapticFeedbackType.ToggleOff)
+            change(checked)
+        }).padding(16.dp),
             verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
             Column(Modifier.weight(1f)) {
                 Text(stringResource(title), fontFamily = flex)

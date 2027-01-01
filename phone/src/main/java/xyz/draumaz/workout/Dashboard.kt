@@ -165,7 +165,7 @@ private fun DashboardContent(intent: Intent, finish: () -> Unit) {
                     .widthIn(max = 1000.dp).fillMaxWidth().padding(horizontal = 16.dp, vertical = 10.dp),
                     verticalArrangement = Arrangement.spacedBy(10.dp)) {
                     Row(verticalAlignment = Alignment.CenterVertically) {
-                        FilledTonalIconButton(onClick = finish) {
+                        FilledTonalIconButton(onClick = view.withKeyTap(finish)) {
                             Icon(Icons.Rounded.KeyboardArrowDown, stringResource(R.string.minimize))
                         }
                         Text(context.workoutLabel(workout?.type ?: "Workout"), style = displayStyle,
@@ -206,11 +206,18 @@ private fun DashboardContent(intent: Intent, finish: () -> Unit) {
                         else -> R.string.end_body
                     })) },
                     confirmButton = {
-                        TextButton(onClick = { confirm = false; perform(if (stopMirror) Action.STOP_MIRROR else Action.END) }) {
+                        TextButton(onClick = LocalView.current.withKeyTap {
+                            confirm = false
+                            perform(if (stopMirror) Action.STOP_MIRROR else Action.END)
+                        }) {
                             Text(stringResource(if (stopMirror) R.string.save_stop else R.string.end), color = colors.error)
                         }
                     },
-                    dismissButton = { TextButton(onClick = { confirm = false }) { Text(stringResource(R.string.cancel)) } })
+                    dismissButton = {
+                        TextButton(onClick = LocalView.current.withKeyTap { confirm = false }) {
+                            Text(stringResource(R.string.cancel))
+                        }
+                    })
             }
         }
     }
@@ -218,17 +225,18 @@ private fun DashboardContent(intent: Intent, finish: () -> Unit) {
 
 @Composable
 private fun Controls(workout: Workout, enabled: Boolean, perform: (Action) -> Unit, confirm: () -> Unit) {
+    val view = LocalView.current
     val stopMirror = Action.STOP_MIRROR in workout.actions
     val toggle = if (workout.paused) Action.RESUME else Action.PAUSE
     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-        if (toggle in workout.actions) Button(onClick = { perform(toggle) },
+        if (toggle in workout.actions) Button(onClick = view.withKeyTap { perform(toggle) },
             enabled = enabled, modifier = Modifier.weight(1.2f).heightIn(min = 60.dp),
             contentPadding = PaddingValues(8.dp)) {
             Icon(if (workout.paused) Icons.Rounded.PlayArrow else Icons.Rounded.Pause, null)
             Text(stringResource(if (workout.paused) R.string.resume else R.string.pause),
                 Modifier.padding(start = 4.dp), fontFamily = flex, fontSize = 16.sp)
         }
-        if (stopMirror || Action.END in workout.actions) Button(onClick = confirm,
+        if (stopMirror || Action.END in workout.actions) Button(onClick = view.withKeyTap(confirm),
             enabled = enabled, modifier = Modifier.weight(1f).heightIn(min = 60.dp),
             contentPadding = PaddingValues(8.dp),
             colors = ButtonDefaults.buttonColors(colors.errorContainer, colors.onErrorContainer)) {
@@ -243,6 +251,7 @@ private fun Controls(workout: Workout, enabled: Boolean, perform: (Action) -> Un
 internal fun WorkoutResults(workout: Workout, close: () -> Unit, modifier: Modifier = Modifier,
                             saved: String? = null, done: () -> Unit) {
     val context = LocalContext.current
+    val view = LocalView.current
     val history by History.get(context).results.collectAsStateWithLifecycle(initialValue = emptyList())
     val bests = remember(workout, history) { workout.personalBests(history) }
     Surface(modifier.fillMaxSize(), color = colors.surface) {
@@ -250,7 +259,7 @@ internal fun WorkoutResults(workout: Workout, close: () -> Unit, modifier: Modif
             .widthIn(max = 1000.dp).fillMaxWidth().padding(horizontal = 16.dp, vertical = 10.dp),
             verticalArrangement = Arrangement.spacedBy(10.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                FilledTonalIconButton(onClick = close) {
+                FilledTonalIconButton(onClick = view.withKeyTap(close)) {
                     Icon(Icons.Rounded.KeyboardArrowDown, stringResource(R.string.close_results))
                 }
                 Column(Modifier.weight(1f)) {
@@ -265,7 +274,7 @@ internal fun WorkoutResults(workout: Workout, close: () -> Unit, modifier: Modif
                 if (saved == null && !workout.manualStop) Pip(Mood.FINISHED, Modifier.size(60.dp))
             }
             Summary(workout, workout.at, rememberOptions(), Modifier.weight(1f), bests) {
-                Button(onClick = done, modifier = Modifier.fillMaxWidth().heightIn(min = 60.dp)) {
+                Button(onClick = view.withKeyTap(done), modifier = Modifier.fillMaxWidth().heightIn(min = 60.dp)) {
                     Icon(Icons.Rounded.Check, null)
                     Spacer(Modifier.width(8.dp))
                     Text(stringResource(R.string.done), fontFamily = flex, fontSize = 18.sp)

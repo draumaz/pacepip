@@ -27,7 +27,8 @@ class DashboardTest {
         .let { it.copy(fitbit = mapOf(FitbitField.PULSE to WatchSample(128, it.at),
             FitbitField.ENERGY to WatchSample(46, it.at), FitbitField.ZONE to WatchSample(3, it.at))) }
 
-    @Test fun resultsShowRecordedRangeAndExit() {
+    @Test @Config(shadows = [HapticView::class])
+    fun resultsShowRecordedRangeAndExit() {
         var closed = false
         ui.setContent { Theme { WorkoutResults(sample.completed(sample.at), {}, done = { closed = true }) } }
         ui.onNodeWithText("Aerobics").assertIsDisplayed()
@@ -35,7 +36,9 @@ class DashboardTest {
         ui.onNodeWithText("Heart rate").performTouchInput { swipeLeft() }
         ui.waitForIdle()
         ui.onNodeWithText("Heart rate from", substring = true).assertIsDisplayed()
+        HapticView.expect()
         ui.onNodeWithText("Done").performClick()
+        HapticView.expect(android.view.HapticFeedbackConstants.VIRTUAL_KEY)
         assertTrue(closed)
     }
 

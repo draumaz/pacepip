@@ -13,6 +13,7 @@ import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.res.stringResource
@@ -65,15 +66,16 @@ internal fun TransferMenu(hasHistory: Boolean, snackbar: SnackbarHostState, tran
         transfer.message = null
     }
     Box {
-        IconButton(onClick = { menu = true }, enabled = !transfer.busy) {
+        IconButton(onClick = LocalView.current.withKeyTap { menu = true }, enabled = !transfer.busy) {
             if (transfer.busy) CircularProgressIndicator(Modifier.semantics { contentDescription = progress })
             else Icon(Icons.Rounded.MoreVert, stringResource(R.string.history_transfer))
         }
         DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
-            DropdownMenuItem(onClick = { menu = false; exporting = true }, enabled = hasHistory,
+            val view = LocalView.current
+            DropdownMenuItem(onClick = view.withKeyTap { menu = false; exporting = true }, enabled = hasHistory,
                 text = { Text(stringResource(R.string.export_history)) },
                 leadingIcon = { Icon(Icons.Rounded.FileUpload, null) })
-            DropdownMenuItem(onClick = { menu = false; exporting = false },
+            DropdownMenuItem(onClick = view.withKeyTap { menu = false; exporting = false },
                 text = { Text(stringResource(R.string.import_history)) },
                 leadingIcon = { Icon(Icons.Rounded.FileDownload, null) })
         }
@@ -85,7 +87,7 @@ internal fun TransferMenu(hasHistory: Boolean, snackbar: SnackbarHostState, tran
             title = { Text(title) },
             text = { Text(stringResource(if (export) R.string.export_warning else R.string.import_help)) },
             confirmButton = {
-                TextButton(onClick = {
+                TextButton(onClick = LocalView.current.withKeyTap {
                     exporting = null
                     try {
                         if (export) create.launch("Pacepip-" + LocalDate.now() + ".pacepip")
@@ -95,6 +97,10 @@ internal fun TransferMenu(hasHistory: Boolean, snackbar: SnackbarHostState, tran
                     }
                 }) { Text(title) }
             },
-            dismissButton = { TextButton(onClick = { exporting = null }) { Text(stringResource(R.string.cancel)) } })
+            dismissButton = {
+                TextButton(onClick = LocalView.current.withKeyTap { exporting = null }) {
+                    Text(stringResource(R.string.cancel))
+                }
+            })
     }
 }

@@ -1,5 +1,6 @@
 package xyz.draumaz.workout
 
+import android.view.HapticFeedbackConstants.VIRTUAL_KEY
 import androidx.compose.ui.test.*
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
 import kotlinx.coroutines.flow.first
@@ -14,7 +15,7 @@ import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
 
 @RunWith(RobolectricTestRunner::class)
-@Config(sdk = [35], qualifiers = "en-rUS-w412dp-h915dp-port-xhdpi")
+@Config(sdk = [35], qualifiers = "en-rUS-w412dp-h915dp-port-xhdpi", shadows = [HapticView::class])
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
 class HomeTest {
     @get:Rule val ui = createAndroidComposeRule<MainActivity>()
@@ -27,20 +28,42 @@ class HomeTest {
         history.save(Workout(type = "Aerobics", at = time, elapsed = 822000, kcal = 84).completed(time))
         runBlocking { withTimeout(5000) { history.results.first { it.size == 2 } } }
         ui.waitUntil(4000) { ui.onAllNodesWithText("Latest workout").fetchSemanticsNodes().isNotEmpty() }
-        ui.onNodeWithText("Latest workout").performScrollTo().performClick()
+        ui.onNodeWithText("Latest workout").performScrollTo()
+        HapticView.expect()
+        ui.onNodeWithText("Latest workout").performClick()
         ui.waitUntil(4000) { ui.onAllNodesWithText("Total time").fetchSemanticsNodes().isNotEmpty() }
         ui.onNodeWithText("Total time").assertIsDisplayed()
         ui.onNodeWithText("Done").performClick()
         ui.onNodeWithText("Workout history").performScrollTo().performClick()
+        HapticView.expect(VIRTUAL_KEY, VIRTUAL_KEY, VIRTUAL_KEY)
         ui.waitUntil(4000) { ui.onAllNodesWithText("All exercises").fetchSemanticsNodes().isNotEmpty() }
         ui.onNodeWithText("All exercises").performClick()
         ui.onAllNodesWithText("Walking").onLast().performClick()
         ui.onNodeWithText("Aerobics").assertDoesNotExist()
-        ui.onNodeWithContentDescription("Delete saved workout").performClick()
+        HapticView.expect(VIRTUAL_KEY, VIRTUAL_KEY)
+        ui.onNodeWithContentDescription("Delete saved workout").performTouchInput { click() }
+        HapticView.expect(VIRTUAL_KEY)
         ui.onNodeWithText("Delete").performClick()
         ui.waitUntil(4000) { ui.onAllNodesWithText("Undo").fetchSemanticsNodes().isNotEmpty() }
+        HapticView.expect(VIRTUAL_KEY)
         ui.onNodeWithText("Undo").performClick()
         ui.waitUntil(4000) { ui.onAllNodesWithContentDescription("Delete saved workout").fetchSemanticsNodes().size == 1 }
+        HapticView.expect(VIRTUAL_KEY)
         assertEquals(2, runBlocking { history.results.first() }.size)
+    }
+
+    @Test fun cancelledAndDisabledTapsStayQuiet() {
+        val customize = ui.onNodeWithContentDescription("Customize dashboard")
+        customize.performTouchInput { down(center); cancel() }
+        HapticView.expect()
+        customize.performTouchInput { click() }
+        ui.onNodeWithText("Keep screen on").assertIsDisplayed()
+        HapticView.expect(VIRTUAL_KEY)
+        ui.onNodeWithContentDescription("Move Heart rate up").assertIsDisplayed()
+            .assertIsNotEnabled().performTouchInput { click() }
+        HapticView.expect()
+        ui.onNodeWithContentDescription("Move Heart rate down").performTouchInput { click() }
+        ui.onNodeWithContentDescription("Move Heart rate up").assertIsEnabled()
+        HapticView.expect(VIRTUAL_KEY)
     }
 }

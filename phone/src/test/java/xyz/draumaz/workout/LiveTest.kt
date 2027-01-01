@@ -1,5 +1,8 @@
 package xyz.draumaz.workout
 
+import android.view.HapticFeedbackConstants.TOGGLE_OFF
+import android.view.HapticFeedbackConstants.TOGGLE_ON
+import android.view.HapticFeedbackConstants.VIRTUAL_KEY
 import android.view.ViewGroup
 import androidx.compose.ui.test.*
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
@@ -12,7 +15,7 @@ import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
 
 @RunWith(RobolectricTestRunner::class)
-@Config(sdk = [35], qualifiers = "en-rUS-w360dp-h640dp-port-night-xhdpi")
+@Config(sdk = [35], qualifiers = "en-rUS-w360dp-h640dp-port-night-xhdpi", shadows = [HapticView::class])
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
 class LiveTest {
     @get:Rule val ui = createAndroidComposeRule<Dashboard>()
@@ -27,13 +30,20 @@ class LiveTest {
         ui.runOnIdle { Phone.workout.value = workout }
         ui.onNodeWithText("Live").assertIsDisplayed()
         assertFalse(isAwake())
+        HapticView.expect()
         ui.onNodeWithText("Stop mirroring").performClick()
         ui.onNodeWithText("Stop mirroring?").assertIsDisplayed()
         ui.onNodeWithText("Cancel").performClick()
         ui.onNodeWithContentDescription("Customize dashboard").performClick()
-        ui.onNodeWithText("Keep screen on").performClick()
+        HapticView.expect(VIRTUAL_KEY, VIRTUAL_KEY, VIRTUAL_KEY)
+        val keepAwake = ui.onNodeWithText("Keep screen on")
+        keepAwake.assertIsOff().performTouchInput { click(percentOffset(0.9f, 0.5f)) }
+        keepAwake.assertIsOn().performClick()
+        keepAwake.assertIsOff().performClick()
         ui.onNodeWithText("Use miles and feet").performClick()
+        HapticView.expect(TOGGLE_ON, TOGGLE_OFF, TOGGLE_ON, TOGGLE_ON)
         ui.onNodeWithText("Done").performClick()
+        HapticView.expect(VIRTUAL_KEY)
         assertTrue(isAwake())
         ui.onNodeWithText("mi").assertIsDisplayed()
         ui.runOnIdle { Phone.workout.value = workout.copy(paused = true) }
@@ -45,7 +55,9 @@ class LiveTest {
         assertFalse(isAwake())
         ui.runOnIdle { Phone.workout.value = Workout(type = "Strength", at = now + 1) }
         ui.onNodeWithText("Walking").assertIsDisplayed()
+        HapticView.expect()
         ui.onNodeWithText("Done").performClick()
+        HapticView.expect(VIRTUAL_KEY)
         assertEquals("Strength", Phone.workout.value?.type)
     }
 }

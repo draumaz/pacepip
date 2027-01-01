@@ -22,6 +22,7 @@ import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -34,6 +35,7 @@ import kotlinx.coroutines.launch
 @Composable
 internal fun WorkoutHistory(initialId: String?, back: () -> Unit) {
     val context = LocalContext.current
+    val view = LocalView.current
     val history = History.get(context)
     val deletedLabel = stringResource(R.string.deleted)
     val undoLabel = stringResource(R.string.undo)
@@ -88,7 +90,7 @@ internal fun WorkoutHistory(initialId: String?, back: () -> Unit) {
             Box(Modifier.fillMaxSize().background(colors.surface).safeDrawingPadding(), contentAlignment = Alignment.TopCenter) {
                 Column(Modifier.widthIn(max = 660.dp).fillMaxWidth().padding(horizontal = 18.dp)) {
                     Row(Modifier.padding(vertical = 10.dp), verticalAlignment = Alignment.CenterVertically) {
-                        FilledTonalIconButton(onClick = back) {
+                        FilledTonalIconButton(onClick = view.withKeyTap(back)) {
                             Icon(Icons.AutoMirrored.Rounded.ArrowBack, stringResource(R.string.back))
                         }
                         Text(stringResource(R.string.history), Modifier.weight(1f).padding(start = 10.dp),
@@ -114,7 +116,7 @@ internal fun WorkoutHistory(initialId: String?, back: () -> Unit) {
                                     Text(stringResource(R.string.history_empty_help))
                                 } else {
                                     Text(stringResource(R.string.filter_empty), Modifier.padding(vertical = 12.dp))
-                                    TextButton(onClick = { exercise = null; day = null }) {
+                                    TextButton(onClick = view.withKeyTap { exercise = null; day = null }) {
                                         Text(stringResource(R.string.show_all))
                                     }
                                 }
@@ -138,10 +140,13 @@ internal fun WorkoutHistory(initialId: String?, back: () -> Unit) {
                             itemsIndexed(workouts, key = { _, w -> w.id }) { index, w ->
                                 val top = if (index == 0) 30.dp else 8.dp
                                 val bottom = if (index == workouts.lastIndex) 30.dp else 8.dp
-                                Surface(onClick = { selected = w.id }, modifier = Modifier.animateItem().then(card(w.id)),
+                                Surface(onClick = view.withKeyTap { selected = w.id },
+                                    modifier = Modifier.animateItem().then(card(w.id)),
                                     shape = RoundedCornerShape(top, top, bottom, bottom), color = colors.surfaceContainer) {
                                     WorkoutRow(w, date.format(w.finished(zone)), units) {
-                                        IconButton(onClick = { scope.launch { deleting = history.load(w.id) } }) {
+                                        IconButton(onClick = view.withKeyTap {
+                                            scope.launch { deleting = history.load(w.id) }
+                                        }) {
                                             Icon(Icons.Rounded.DeleteOutline, stringResource(R.string.delete_workout),
                                                 tint = colors.onSurfaceVariant)
                                         }
@@ -159,18 +164,23 @@ internal fun WorkoutHistory(initialId: String?, back: () -> Unit) {
         AlertDialog(onDismissRequest = { deleting = null }, title = { Text(stringResource(R.string.delete_title)) },
             text = { Text(stringResource(R.string.delete_body, context.workoutLabel(w.type), date.format(w.finished(zone)))) },
             confirmButton = {
-                TextButton(onClick = {
+                TextButton(onClick = LocalView.current.withKeyTap {
                     deleting = null
                     history.remove(w.id) {
                         scope.launch {
                             val decision = snackbar.showSnackbar(deletedLabel,
                                 undoLabel, duration = SnackbarDuration.Long)
-                            if (decision == SnackbarResult.ActionPerformed) history.undo(w)
+                            if (decision == SnackbarResult.ActionPerformed) {
+                                view.keyTap()
+                                history.undo(w)
+                            }
                         }
                     }
                 }) { Text(stringResource(R.string.delete), color = colors.error) }
             }, dismissButton = {
-                TextButton(onClick = { deleting = null }) { Text(stringResource(R.string.cancel)) }
+                TextButton(onClick = LocalView.current.withKeyTap { deleting = null }) {
+                    Text(stringResource(R.string.cancel))
+                }
             })
     }
 }
@@ -178,26 +188,27 @@ internal fun WorkoutHistory(initialId: String?, back: () -> Unit) {
 @Composable
 private fun Filters(types: List<String>, exercise: String?, day: Long?, onChange: (String?, Long?) -> Unit) {
     val context = LocalContext.current
+    val view = LocalView.current
     val date = remember(context.locale) { DateTimeFormatter.ofLocalizedDate(FormatStyle.MEDIUM).withLocale(context.locale) }
     var chooseType by remember { mutableStateOf(false) }
     var calendar by rememberSaveable { mutableStateOf(false) }
     Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
         Box {
-            FilterChip(selected = exercise != null, onClick = { chooseType = true },
+            FilterChip(selected = exercise != null, onClick = view.withKeyTap { chooseType = true },
                 label = { Text(exercise?.let(context::workoutLabel) ?: stringResource(R.string.all_activities)) },
                 trailingIcon = { Icon(Icons.Rounded.ArrowDropDown, null) })
             DropdownMenu(expanded = chooseType, onDismissRequest = { chooseType = false }) {
                 (listOf(null) + types).forEach { type ->
                     DropdownMenuItem(text = { Text(type?.let(context::workoutLabel) ?: stringResource(R.string.all_activities)) },
-                        onClick = { chooseType = false; onChange(type, day) },
+                        onClick = LocalView.current.withKeyTap { chooseType = false; onChange(type, day) },
                         trailingIcon = { if (type == exercise) Icon(Icons.Rounded.Check, null) })
                 }
             }
         }
-        FilterChip(selected = day != null, onClick = { calendar = true },
+        FilterChip(selected = day != null, onClick = view.withKeyTap { calendar = true },
             label = { Text(day?.let { date.format(LocalDate.ofEpochDay(it)) } ?: stringResource(R.string.all_dates)) },
             leadingIcon = { Icon(Icons.Rounded.CalendarMonth, null) })
-        if (day != null) IconButton(onClick = { onChange(exercise, null) }) {
+        if (day != null) IconButton(onClick = view.withKeyTap { onChange(exercise, null) }) {
             Icon(Icons.Rounded.Clear, stringResource(R.string.clear_date))
         }
     }
@@ -206,12 +217,14 @@ private fun Filters(types: List<String>, exercise: String?, day: Long?, onChange
         val picker = rememberDatePickerState(initialSelectedDateMillis = day?.times(86_400_000L))
         DatePickerDialog(onDismissRequest = { calendar = false },
             confirmButton = {
-                TextButton(enabled = picker.selectedDateMillis != null, onClick = {
+                TextButton(enabled = picker.selectedDateMillis != null, onClick = LocalView.current.withKeyTap {
                     calendar = false
                     onChange(exercise, picker.selectedDateMillis?.div(86_400_000L))
                 }) { Text(stringResource(R.string.done)) }
             }, dismissButton = {
-                TextButton(onClick = { calendar = false }) { Text(stringResource(R.string.cancel)) }
+                TextButton(onClick = LocalView.current.withKeyTap { calendar = false }) {
+                    Text(stringResource(R.string.cancel))
+                }
             }) { DatePicker(picker, title = { Text(stringResource(R.string.filter_date), Modifier.padding(20.dp)) }) }
     }
 }

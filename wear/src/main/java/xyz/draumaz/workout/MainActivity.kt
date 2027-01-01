@@ -21,6 +21,7 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontFamily
@@ -131,6 +132,7 @@ class MainActivity : ComponentActivity() {
         setContent {
             MaterialTheme(colorScheme = dynamicColorScheme(this) ?: ColorScheme()) {
                 AppScaffold {
+                    val view = LocalView.current
                     var more by rememberSaveable { mutableStateOf(false) }
                     BackHandler(enabled = more) { more = false }
                     val workout by Mirror.current.collectAsStateWithLifecycle()
@@ -153,7 +155,7 @@ class MainActivity : ComponentActivity() {
                     key(more) {
                         val list = rememberLazyListState()
                         ScreenScaffold(scrollState = list, edgeButton = {
-                            EdgeButton(onClick = { more = !more }) {
+                            EdgeButton(onClick = view.withKeyTap { more = !more }) {
                                 Text(stringResource(if (more) R.string.less else R.string.more))
                             }
                         }) { padding ->
@@ -185,13 +187,15 @@ class MainActivity : ComponentActivity() {
                                             style = MaterialTheme.typography.bodyMedium)
                                     }
                                     if (workout?.actions?.contains(Action.STOP_MIRROR) == true) item {
-                                        Button(onClick = { confirm = true }) { Text(stringResource(R.string.stopped)) }
+                                        Button(onClick = view.withKeyTap { confirm = true }) {
+                                            Text(stringResource(R.string.stopped))
+                                        }
                                     }
                                     if (!reading) {
                                         item { Hint(stringResource(R.string.instruction)) }
                                         item { Hint(stringResource(R.string.fitbit_access_description)) }
                                         item {
-                                            Button(onClick = {
+                                            Button(onClick = view.withKeyTap {
                                                 runCatching { startActivity(Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS)) }
                                                     .onFailure { startActivity(Intent(Settings.ACTION_SETTINGS)) }
                                             }) { Text(stringResource(R.string.accessibility)) }
@@ -200,7 +204,7 @@ class MainActivity : ComponentActivity() {
                                     item { Hint(stringResource(connection)) }
                                     if (pending > 0) item { Hint(stringResource(R.string.waiting_results, pending)) }
                                     if (connection == R.string.app_missing || connection == R.string.missing_phone) item {
-                                        FilledTonalButton(onClick = {
+                                        FilledTonalButton(onClick = view.withKeyTap {
                                             connection = R.string.checking
                                             checkPhone()
                                             checkResults()
@@ -208,7 +212,7 @@ class MainActivity : ComponentActivity() {
                                         }) { Text(stringResource(R.string.check_again)) }
                                     }
                                     if (BuildConfig.DEBUG && (reading || granted) && workout?.demo != false) item {
-                                        Button(onClick = { Mirror.toggleDemo() }) {
+                                        Button(onClick = view.withKeyTap { Mirror.toggleDemo() }) {
                                             Text(stringResource(if (workout == null) R.string.start_demo else R.string.end_demo))
                                         }
                                     }
@@ -217,16 +221,19 @@ class MainActivity : ComponentActivity() {
                         }
                     }
                     Dialog(visible = confirm, onDismissRequest = { confirm = false }) {
+                        val dialog = LocalView.current
                         Column(Modifier.fillMaxSize().background(Color.Black).verticalScroll(rememberScrollState())
                             .padding(horizontal = 22.dp, vertical = 28.dp), horizontalAlignment = Alignment.CenterHorizontally,
                             verticalArrangement = Arrangement.spacedBy(8.dp)) {
                             Text(stringResource(R.string.stop_title), textAlign = TextAlign.Center)
                             Hint(stringResource(R.string.keep_recording))
-                            Button(onClick = {
+                            Button(onClick = dialog.withKeyTap {
                                 confirm = false
                                 if (Mirror.current.value?.id == workout?.id) Mirror.session?.stopMirroring()
                             }) { Text(stringResource(R.string.save)) }
-                            FilledTonalButton(onClick = { confirm = false }) { Text(stringResource(R.string.cancel)) }
+                            FilledTonalButton(onClick = dialog.withKeyTap { confirm = false }) {
+                                Text(stringResource(R.string.cancel))
+                            }
                         }
                     }
                 }
@@ -242,6 +249,7 @@ class MainActivity : ComponentActivity() {
 
     @Composable
     private fun MoreOptions() {
+        val view = LocalView.current
         val healthStatus by WatchHealth.status.collectAsStateWithLifecycle()
         Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(8.dp)) {
             Text(stringResource(if (granted) R.string.notification_on else R.string.notification_optional),
@@ -260,16 +268,20 @@ class MainActivity : ComponentActivity() {
                 else -> R.string.metrics_idle
             }), textAlign = TextAlign.Center)
             Hint(stringResource(R.string.optional_readings))
-            if (!activity) Button(onClick = { request.launch(Manifest.permission.ACTIVITY_RECOGNITION) }) {
+            if (!activity) Button(onClick = view.withKeyTap {
+                request.launch(Manifest.permission.ACTIVITY_RECOGNITION)
+            }) {
                 Text(stringResource(R.string.activity))
             }
-            if (!heart) Button(onClick = { request.launch(heartPermission) }) {
+            if (!heart) Button(onClick = view.withKeyTap { request.launch(heartPermission) }) {
                 Text(stringResource(R.string.heart))
             } else if (!background && backgroundPermission != null) {
                 Hint(stringResource(R.string.background_info))
-                Button(onClick = { request.launch(backgroundPermission) }) { Text(stringResource(R.string.background_access)) }
+                Button(onClick = view.withKeyTap { request.launch(backgroundPermission) }) {
+                    Text(stringResource(R.string.background_access))
+                }
             }
-            Button(onClick = {
+            Button(onClick = view.withKeyTap {
                 startActivity(Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, "package:$packageName".toUri()))
             }) { Text(stringResource(R.string.app_settings)) }
         }
@@ -277,18 +289,19 @@ class MainActivity : ComponentActivity() {
 
     @Composable
     private fun NotificationSetup() {
+        val view = LocalView.current
         val settings = remember { Intent(Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS) }
         var hasSettings by remember { mutableStateOf(settings.resolveActivity(packageManager) != null) }
         var showCommand by rememberSaveable { mutableStateOf(false) }
         if (hasSettings) {
-            Button(onClick = {
+            Button(onClick = view.withKeyTap {
                 runCatching { startActivity(settings) }.onFailure {
                     hasSettings = false
                     showCommand = true
                 }
             }) { Text(stringResource(R.string.set_up)) }
         }
-        Button(onClick = { showCommand = true }) { Text(stringResource(R.string.adb_command)) }
+        Button(onClick = view.withKeyTap { showCommand = true }) { Text(stringResource(R.string.adb_command)) }
         if (!hasSettings) {
             Text(stringResource(R.string.adb_computer), fontSize = 12.sp, textAlign = TextAlign.Center)
         }
@@ -311,7 +324,7 @@ class MainActivity : ComponentActivity() {
                     .padding(8.dp), fontFamily = FontFamily.Monospace, fontSize = 12.sp, lineHeight = 16.sp)
                 Text(stringResource(R.string.adb_detail),
                     fontSize = 12.sp, textAlign = TextAlign.Center)
-                Button(onClick = {
+                Button(onClick = LocalView.current.withKeyTap {
                     refreshNotificationAccess()
                     showCommand = false
                 }) { Text(stringResource(R.string.done)) }

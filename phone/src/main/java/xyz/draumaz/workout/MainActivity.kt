@@ -29,6 +29,7 @@ import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalUriHandler
+import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.LinkAnnotation
@@ -101,6 +102,7 @@ class MainActivity : ComponentActivity() {
 
     @Composable
     private fun Home(scroll: ScrollState, openHistory: (String?) -> Unit) {
+        val view = LocalView.current
         val state by Phone.workout.collectAsStateWithLifecycle()
         val current = state?.takeUnless { it.ended }
         val status by Phone.status.collectAsStateWithLifecycle()
@@ -165,7 +167,7 @@ class MainActivity : ComponentActivity() {
                             if (id == null) {
                                 Text(getString(if (offline) R.string.connect_watch else R.string.start_fitbit))
                             } else {
-                                Button(onClick = {
+                                Button(onClick = view.withKeyTap {
                                     startActivity(Intent(this@MainActivity, Dashboard::class.java))
                                 }, modifier = Modifier.fillMaxWidth().heightIn(min = 54.dp),
                                     shapes = ButtonDefaults.shapes()) {
@@ -183,7 +185,7 @@ class MainActivity : ComponentActivity() {
                     WeekCard(rows, now.toLocalDate(), zone)
                     val latest = rows.first()
                     Spacer(Modifier.height(12.dp))
-                    Surface(onClick = { openHistory(latest.id) }, shape = RoundedCornerShape(32.dp),
+                    Surface(onClick = view.withKeyTap { openHistory(latest.id) }, shape = RoundedCornerShape(32.dp),
                         color = colors.surfaceContainer) {
                         Column {
                             Text(getString(R.string.last_workout), modifier = Modifier.padding(start = 20.dp, top = 16.dp),
@@ -195,7 +197,7 @@ class MainActivity : ComponentActivity() {
                     }
                     Spacer(Modifier.height(12.dp))
                 }
-                FilledTonalButton(onClick = { openHistory(null) },
+                FilledTonalButton(onClick = view.withKeyTap { openHistory(null) },
                     modifier = Modifier.fillMaxWidth().heightIn(min = 56.dp), shapes = ButtonDefaults.shapes()) {
                     Icon(Icons.Rounded.History, null)
                     Spacer(Modifier.width(10.dp))
@@ -216,7 +218,7 @@ class MainActivity : ComponentActivity() {
             Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(28.dp))
                 .background(colors.surfaceContainer)
                 .semantics { stateDescription = description }
-                .clickable { expanded = !expanded }.padding(18.dp),
+                .clickable(onClick = LocalView.current.withKeyTap { expanded = !expanded }).padding(18.dp),
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(14.dp)) {
                 Icon(if (watchReady) Icons.Rounded.CheckCircle else Icons.Rounded.Settings,
@@ -269,6 +271,7 @@ class MainActivity : ComponentActivity() {
 @Composable
 private fun PacepipFooter() {
     val primary = colors.primary
+    val view = LocalView.current
     val uriHandler = LocalUriHandler.current
     val context = LocalContext.current
     val noBrowser = stringResource(R.string.no_browser)
@@ -298,13 +301,15 @@ private fun PacepipFooter() {
             }
         }, style = MaterialTheme.typography.labelMedium, color = colors.onSurfaceVariant)
         Spacer(Modifier.height(8.dp))
-        TextButton(onClick = { open("https://github.com/draumaz/pacepip") }, shapes = ButtonDefaults.shapes()) {
+        TextButton(onClick = view.withKeyTap { open("https://github.com/draumaz/pacepip") },
+            shapes = ButtonDefaults.shapes()) {
             Icon(Icons.Rounded.Code, null, Modifier.size(ButtonDefaults.IconSize))
             Spacer(Modifier.width(ButtonDefaults.IconSpacing))
             Text(stringResource(R.string.source))
         }
         Spacer(Modifier.height(4.dp))
-        FilledTonalButton(onClick = { open("https://ko-fi.com/draumaz") }, shapes = ButtonDefaults.shapes()) {
+        FilledTonalButton(onClick = view.withKeyTap { open("https://ko-fi.com/draumaz") },
+            shapes = ButtonDefaults.shapes()) {
             Icon(Icons.Rounded.Favorite, null, Modifier.size(ButtonDefaults.IconSize))
             Spacer(Modifier.width(ButtonDefaults.IconSpacing))
             Text(stringResource(R.string.support))
@@ -318,7 +323,7 @@ private fun Setup(icon: ImageVector, title: String, detail: String, ready: Boole
     val top = if (first) 30.dp else 7.dp
     val bottom = if (last) 30.dp else 7.dp
     Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(top, top, bottom, bottom))
-        .background(colors.surfaceContainer).clickable(onClick = click).padding(16.dp),
+        .background(colors.surfaceContainer).clickable(onClick = LocalView.current.withKeyTap(click)).padding(16.dp),
         verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(14.dp)) {
         Icon(icon, null, Modifier.background(colors.secondaryContainer, CircleShape).padding(10.dp),
             tint = colors.onSecondaryContainer)
