@@ -1,6 +1,8 @@
 package xyz.draumaz.workout
 
 import android.view.HapticFeedbackConstants.VIRTUAL_KEY
+import androidx.compose.ui.graphics.luminance
+import androidx.compose.ui.graphics.toPixelMap
 import androidx.compose.ui.test.*
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
 import kotlinx.coroutines.flow.first
@@ -19,6 +21,25 @@ import org.robolectric.annotation.GraphicsMode
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
 class HomeTest {
     @get:Rule val ui = createAndroidComposeRule<MainActivity>()
+
+    @Test @Config(qualifiers = "en-rUS-w412dp-h915dp-port-night-xhdpi")
+    fun emptyHistoryHasReadableTextAndTransferButtonInDarkMode() {
+        ui.onNodeWithText("Workout history").performScrollTo().performClick()
+        HapticView.expect(VIRTUAL_KEY)
+        ui.waitUntil(4000) { ui.onAllNodesWithText("No workouts yet").fetchSemanticsNodes().isNotEmpty() }
+        ui.waitForIdle()
+        for (node in listOf(ui.onNodeWithText("Workout history"), ui.onNodeWithText("No workouts yet"),
+            ui.onNodeWithText("Finish a Fitbit workout", substring = true),
+            ui.onNodeWithContentDescription("Transfer history"))) {
+            val pixels = node.assertIsDisplayed().captureToImage().toPixelMap()
+            val background = pixels[0, 0].luminance()
+            val foreground = (0 until pixels.height).maxOf { y ->
+                (0 until pixels.width).maxOf { x -> pixels[x, y].luminance() }
+            }
+            assertTrue("Insufficient dark mode contrast on ${node.printToString()}",
+                (foreground + 0.05f) / (background + 0.05f) >= 4.5f)
+        }
+    }
 
     @Test fun homeToLatestWorkoutHistoryAndUndo() {
         val history = History.get(ui.activity)

@@ -91,8 +91,9 @@ class MainActivity : ComponentActivity() {
                         (slideOutHorizontally(motion.defaultSpatialSpec()) { -direction * it / 6 } +
                             fadeOut(motion.fastEffectsSpec()))
                 }, label = "History navigation") { showHistory ->
-                    if (showHistory) WorkoutHistory(selected) { history = false }
-                    else Home(scroll) { selected = it; history = true }
+                    if (showHistory) {
+                        Surface { WorkoutHistory(selected) { history = false } }
+                    } else Home(scroll) { selected = it; history = true }
                 }
             }
         }
